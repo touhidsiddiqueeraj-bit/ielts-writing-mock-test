@@ -63,7 +63,11 @@ export async function loadConfig() {
       stored = JSON.parse(fs.readFileSync(path.join(LOCAL_DIR, 'config.json'), 'utf8'));
     } catch { /* first run */ }
   }
-  return { ...defaults(), ...(stored || {}) };
+  const merged = { ...defaults(), ...(stored || {}) };
+  // An empty saved value must not shadow the server default (e.g. EMAILJS_SERVICE_ID).
+  if (!merged.emailServiceId) merged.emailServiceId = process.env.EMAILJS_SERVICE_ID || 'ielts';
+  if (!merged.emailTemplateId) merged.emailTemplateId = process.env.EMAILJS_TEMPLATE_ID || '';
+  return merged;
 }
 
 async function persistConfig(config) {
@@ -148,7 +152,8 @@ export function publicConfig(config) {
 
 export function adminConfig(config) {
   const { studentPasswordHash, adminPasswordHash, ...rest } = config;
-  return { ...rest, passwordSet: Boolean(studentPasswordHash), emailReady: emailReady(config) };
+  const status = emailStatus(config);
+  return { ...rest, passwordSet: Boolean(studentPasswordHash), emailReady: status.ready, emailMissing: status.missing };
 }
 
 export function isAdmin(password, config) {
@@ -162,8 +167,17 @@ export function readBody(req) {
 }
 
 // ---------- email ----------
+export function emailStatus(config) {
+  const missing = [];
+  if (!PRIVATE_KEY) missing.push('EMAILJS_PRIVATE_KEY in the server environment');
+  if (!PUBLIC_KEY) missing.push('the EmailJS public key');
+  if (!config.emailServiceId) missing.push('EmailJS service ID');
+  if (!config.emailTemplateId) missing.push('EmailJS template ID');
+  return { ready: missing.length === 0, missing };
+}
+
 export function emailReady(config) {
-  return Boolean(PRIVATE_KEY && PUBLIC_KEY && config.emailServiceId && config.emailTemplateId);
+  return emailStatus(config).ready;
 }
 
 const words = (text) => (text && String(text).trim() ? String(text).trim().split(/\s+/).length : 0);
@@ -209,8 +223,11 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
   }
 
   if (!res.ok) {
-    const body = (await res.text()).replace(/\s+/g, ' ').slice(0, 160);
-    return { ok: false, reason: `The email service rejected the message (${body || res.status}).` };
+    const body = (await res.text()).replace(/\s+/g, ' ').slice(0, 260);
+    const reason = /API access is disabled/i.test(body)
+      ? 'EmailJS API access is disabled. Enable "hybrid API access" in the EmailJS account security settings.'
+      : `The email service rejected the message (${body || res.status}).`;
+    return { ok: false, reason };
   }
   return { ok: true };
 }

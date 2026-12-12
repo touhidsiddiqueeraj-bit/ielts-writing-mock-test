@@ -48,12 +48,13 @@ console fails with a clear message.
 ## EmailJS setup
 
 1. Create an account at <https://www.emailjs.com>, add an email service and a template.
-2. Enable server API access and copy the **private key** (Account → API keys). It is the
-   `EMAILJS_PRIVATE_KEY` variable above.
+2. Account → Security: enable **hybrid API access** (this is what lets the server send with the private key).
+   Copy the **private key** from Account → API keys into `EMAILJS_PRIVATE_KEY`.
 3. Template: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`,
    body = whatever you like using the variables below.
 4. Add an attachment variable named `pdf_base64` so the PDF answer sheet is attached.
-5. Paste the **service ID** and **template ID** into the admin console (or set them as environment variables).
+5. Paste the **template ID** into the admin console. The service ID defaults to `ielts`; change it there or with
+   `EMAILJS_SERVICE_ID` if yours differs.
 
 Template variables: `to_email`, `evaluator_name`, `candidate_name`, `candidate_number`, `test_title`,
 `submitted_at`, `task1_prompt`, `task1_answer`, `task1_words`, `task2_prompt`, `task2_answer`, `task2_words`,

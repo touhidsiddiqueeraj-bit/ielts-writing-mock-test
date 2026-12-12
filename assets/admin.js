@@ -102,7 +102,7 @@
       : 'No student password set — candidates cannot start the test.';
     $('email-state').textContent = cfg.emailReady
       ? 'Email is ready. Submissions are sent to the evaluator address above.'
-      : 'Email is not ready yet — set the service and template IDs, and EMAILJS_PRIVATE_KEY on the server.';
+      : `Email is not ready yet. Missing: ${(cfg.emailMissing || []).join(', ') || 'configuration'}.`;
     $('email-state').style.color = cfg.emailReady ? '#1a7f37' : '#b42318';
   }
 
