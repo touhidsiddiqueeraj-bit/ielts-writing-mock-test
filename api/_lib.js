@@ -1,4 +1,4 @@
-/* Shared server logic: config storage (Upstash Redis or a local file in dev), sessions, EmailJS. */
+/* Shared server logic: config storage (Upstash Redis or a local file in dev), sessions, answer sheets, EmailJS. */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,19 +21,34 @@ const DEFAULT_TASK_2 =
 
 export const hash = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
 
+const newId = () => crypto.randomBytes(6).toString('hex');
+const text = (value, max) => String(value ?? '').trim().slice(0, max);
+const clamp = (value, min, max, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+};
+
 function defaults() {
+  const task1 = { id: 'task1-default', title: 'International students 2005–2020', prompt: DEFAULT_TASK_1, image: '' };
+  const task2 = { id: 'task2-default', title: 'University courses and employment', prompt: DEFAULT_TASK_2 };
   return {
     testTitle: 'IELTS Academic Writing — Mock Test',
-    durationMinutes: 60,
-    task1: DEFAULT_TASK_1,
-    task2: DEFAULT_TASK_2,
-    task1Image: '',
     evaluatorEmail: '',
     evaluatorName: '',
     emailServiceId: process.env.EMAILJS_SERVICE_ID || '',
     emailTemplateId: process.env.EMAILJS_TEMPLATE_ID || '',
-    studentPasswordHash: hash(process.env.STUDENT_PASSWORD || 'ielts2026'),
-    adminPasswordHash: hash(process.env.ADMIN_PASSWORD || 'admin123')
+    adminPasswordHash: hash(process.env.ADMIN_PASSWORD || 'admin123'),
+    questionBank: { task1: [task1], task2: [task2] },
+    batches: [{
+      id: 'batch-default',
+      name: 'Default batch',
+      openAt: null,
+      closeAt: null,
+      durationMinutes: 60,
+      task1Id: task1.id,
+      task2Id: task2.id
+    }],
+    students: []
   };
 }
 
@@ -53,6 +68,47 @@ async function kv(command) {
   return data.result;
 }
 
+/* Older saves kept a single paper. Fold it into the question bank and one batch. */
+function migrateStored(stored) {
+  if (!stored) return null;
+  const next = { ...stored };
+  if (!next.questionBank && (next.task1 || next.task2)) {
+    const task1 = { id: 'task1-default', title: 'Task 1', prompt: next.task1 || DEFAULT_TASK_1, image: next.task1Image || '' };
+    const task2 = { id: 'task2-default', title: 'Task 2', prompt: next.task2 || DEFAULT_TASK_2 };
+    next.questionBank = { task1: [task1], task2: [task2] };
+    if (!Array.isArray(next.batches) || !next.batches.length) {
+      next.batches = [{
+        id: 'batch-default',
+        name: 'Default batch',
+        openAt: null,
+        closeAt: null,
+        durationMinutes: clamp(next.durationMinutes, 1, 180, 60),
+        task1Id: task1.id,
+        task2Id: task2.id
+      }];
+    }
+  }
+  delete next.task1;
+  delete next.task2;
+  delete next.task1Image;
+  delete next.durationMinutes;
+  return next;
+}
+
+function normalize(config) {
+  const bank = config.questionBank || {};
+  const base = defaults();
+  return {
+    ...config,
+    questionBank: {
+      task1: Array.isArray(bank.task1) ? bank.task1 : base.questionBank.task1,
+      task2: Array.isArray(bank.task2) ? bank.task2 : base.questionBank.task2
+    },
+    batches: Array.isArray(config.batches) && config.batches.length ? config.batches : base.batches,
+    students: Array.isArray(config.students) ? config.students : []
+  };
+}
+
 export async function loadConfig() {
   let stored = null;
   if (useKv) {
@@ -63,11 +119,11 @@ export async function loadConfig() {
       stored = JSON.parse(fs.readFileSync(path.join(LOCAL_DIR, 'config.json'), 'utf8'));
     } catch { /* first run */ }
   }
-  const merged = { ...defaults(), ...(stored || {}) };
+  const merged = { ...defaults(), ...migrateStored(stored) };
   // An empty saved value must not shadow the server default (e.g. EMAILJS_SERVICE_ID).
   if (!merged.emailServiceId) merged.emailServiceId = process.env.EMAILJS_SERVICE_ID || 'ielts';
   if (!merged.emailTemplateId) merged.emailTemplateId = process.env.EMAILJS_TEMPLATE_ID || '';
-  return merged;
+  return normalize(merged);
 }
 
 async function persistConfig(config) {
@@ -83,31 +139,85 @@ async function persistConfig(config) {
   fs.writeFileSync(path.join(LOCAL_DIR, 'config.json'), json);
 }
 
+function cleanQuestion(q, kind) {
+  const prompt = text(q.prompt, 20000);
+  if (!prompt) throw new Error('Every saved question needs its text.');
+  const next = { id: text(q.id, 40) || newId(), title: text(q.title, 120) || 'Untitled', prompt };
+  if (kind === 'task1') {
+    const image = String(q.image || '');
+    if (image && (!image.startsWith('data:image/') || image.length > 500000)) {
+      throw new Error('A chart image is too large or not an image. Use a file under 400 KB.');
+    }
+    next.image = image;
+  }
+  return next;
+}
+
+function cleanBatches(batches, bank) {
+  if (!Array.isArray(batches) || !batches.length) throw new Error('Keep at least one batch.');
+  const task1Ids = new Set(bank.task1.map((q) => q.id));
+  const task2Ids = new Set(bank.task2.map((q) => q.id));
+  return batches.slice(0, 50).map((b) => {
+    const openAt = b.openAt ? Number(b.openAt) : null;
+    const closeAt = b.closeAt ? Number(b.closeAt) : null;
+    if (openAt && closeAt && closeAt <= openAt) throw new Error('A batch closes before it opens.');
+    return {
+      id: text(b.id, 40) || newId(),
+      name: text(b.name, 60) || 'Batch',
+      openAt,
+      closeAt,
+      durationMinutes: clamp(b.durationMinutes, 1, 180, 60),
+      task1Id: task1Ids.has(text(b.task1Id, 40)) ? text(b.task1Id, 40) : bank.task1[0]?.id || '',
+      task2Id: task2Ids.has(text(b.task2Id, 40)) ? text(b.task2Id, 40) : bank.task2[0]?.id || ''
+    };
+  });
+}
+
+function cleanStudents(students, batches, current) {
+  if (!Array.isArray(students)) return [];
+  const seen = new Set();
+  const batchIds = new Set(batches.map((b) => b.id));
+  return students.slice(0, 1000).map((s) => {
+    const id = text(s.id, 40);
+    if (!id) throw new Error('Every student needs an ID.');
+    if (seen.has(id.toLowerCase())) throw new Error(`Duplicate student ID: ${id}`);
+    seen.add(id.toLowerCase());
+    const prev = (current.students || []).find((p) => p.id.toLowerCase() === id.toLowerCase());
+    const passwordHash = s.password ? hash(s.password) : prev?.passwordHash || '';
+    if (!passwordHash) throw new Error(`Student ${id} needs a password.`);
+    return {
+      id,
+      name: text(s.name, 60) || id,
+      number: text(s.number, 30),
+      batchId: batchIds.has(text(s.batchId, 40)) ? text(s.batchId, 40) : batches[0].id,
+      passwordHash,
+      createdAt: prev?.createdAt || Date.now()
+    };
+  });
+}
+
 export async function saveConfig(patch) {
   const current = await loadConfig();
   const next = { ...current };
 
-  const text = (value, max) => String(value ?? '').trim().slice(0, max);
   if (patch.testTitle !== undefined) next.testTitle = text(patch.testTitle, 120) || current.testTitle;
-  if (patch.task1 !== undefined) next.task1 = text(patch.task1, 20000);
-  if (patch.task2 !== undefined) next.task2 = text(patch.task2, 20000);
   if (patch.evaluatorEmail !== undefined) next.evaluatorEmail = text(patch.evaluatorEmail, 200);
   if (patch.evaluatorName !== undefined) next.evaluatorName = text(patch.evaluatorName, 100);
   if (patch.emailServiceId !== undefined) next.emailServiceId = text(patch.emailServiceId, 100);
   if (patch.emailTemplateId !== undefined) next.emailTemplateId = text(patch.emailTemplateId, 100);
   if (patch.emailPrivateKey) next.emailPrivateKey = text(patch.emailPrivateKey, 200);
-  if (patch.task1Image !== undefined) {
-    const image = String(patch.task1Image || '');
-    if (image && (!image.startsWith('data:image/') || image.length > 500000)) {
-      throw new Error('The chart image is too large or not an image. Use a file under 400 KB.');
+  if (patch.questionBank !== undefined) {
+    const bank = patch.questionBank || {};
+    next.questionBank = {
+      task1: (Array.isArray(bank.task1) ? bank.task1 : []).slice(0, 100).map((q) => cleanQuestion(q, 'task1')),
+      task2: (Array.isArray(bank.task2) ? bank.task2 : []).slice(0, 100).map((q) => cleanQuestion(q, 'task2'))
+    };
+    if (!next.questionBank.task1.length || !next.questionBank.task2.length) {
+      throw new Error('Keep at least one Task 1 and one Task 2 question.');
     }
-    next.task1Image = image;
   }
-  if (patch.durationMinutes !== undefined) {
-    const minutes = Number(patch.durationMinutes);
-    next.durationMinutes = Number.isFinite(minutes) ? Math.min(180, Math.max(1, Math.round(minutes))) : current.durationMinutes;
-  }
-  if (patch.studentPassword) next.studentPasswordHash = hash(patch.studentPassword);
+  if (patch.batches !== undefined) next.batches = cleanBatches(patch.batches, next.questionBank);
+  if (patch.students !== undefined) next.students = cleanStudents(patch.students, next.batches, current);
   if (patch.adminPassword) next.adminPasswordHash = hash(patch.adminPassword);
 
   await persistConfig(next);
@@ -134,6 +244,31 @@ export async function readSession(id) {
 export async function updateSession(id, session) {
   if (useKv) await kv(['SET', `session:${id}`, JSON.stringify(session), 'EX', 86400]);
   else memorySessions.set(id, session);
+}
+
+// ---------- batches, students, papers ----------
+export function findStudent(config, id) {
+  const key = String(id || '').trim().toLowerCase();
+  return (config.students || []).find((s) => s.id.toLowerCase() === key) || null;
+}
+
+export function batchFor(config, batchId) {
+  return (config.batches || []).find((b) => b.id === batchId) || config.batches[0];
+}
+
+export function paperFor(config, batch) {
+  const task1 = config.questionBank.task1.find((q) => q.id === batch.task1Id) || config.questionBank.task1[0];
+  const task2 = config.questionBank.task2.find((q) => q.id === batch.task2Id) || config.questionBank.task2[0];
+  return {
+    batchName: batch.name,
+    testTitle: config.testTitle,
+    durationMinutes: batch.durationMinutes,
+    task1: task1?.prompt || '',
+    task1Image: task1?.image || '',
+    task2: task2?.prompt || '',
+    task1Title: task1?.title || '',
+    task2Title: task2?.title || ''
+  };
 }
 
 // ---------- answer sheets ----------
@@ -167,26 +302,35 @@ export async function readAnswerSheet(id) {
 export function publicConfig(config) {
   return {
     testTitle: config.testTitle,
-    durationMinutes: config.durationMinutes,
-    task1: config.task1,
-    task2: config.task2,
-    task1Image: config.task1Image,
-    evaluatorEmail: config.evaluatorEmail,
-    evaluatorName: config.evaluatorName,
-    passwordSet: Boolean(config.studentPasswordHash),
+    portal: portalSummary(config),
     emailReady: emailReady(config)
   };
+}
+
+/* Enough for the login screen to say whether a window is open, without naming students. */
+function portalSummary(config) {
+  const now = Date.now();
+  const relevant = (config.batches || []).map((b) => ({
+    name: b.name,
+    openAt: b.openAt || null,
+    closeAt: b.closeAt || null
+  }));
+  const openNow = relevant.some((b) => (!b.openAt || now >= b.openAt) && (!b.closeAt || now <= b.closeAt));
+  const nextOpen = relevant
+    .filter((b) => b.openAt && now < b.openAt)
+    .sort((a, b) => a.openAt - b.openAt)[0] || null;
+  return { openNow, nextOpenAt: nextOpen ? nextOpen.openAt : null };
 }
 
 const effectivePrivateKey = (config) => config.emailPrivateKey || PRIVATE_KEY;
 
 export function adminConfig(config) {
-  const { studentPasswordHash, adminPasswordHash, emailPrivateKey, ...rest } = config;
+  const { adminPasswordHash, emailPrivateKey, ...rest } = config;
   const status = emailStatus(config);
   return {
     ...rest,
+    students: config.students.map(({ passwordHash, ...s }) => ({ ...s, hasPassword: Boolean(passwordHash) })),
     privateKeySet: Boolean(effectivePrivateKey(config)),
-    passwordSet: Boolean(studentPasswordHash),
     emailReady: status.ready,
     emailMissing: status.missing,
     storage: useKv ? 'redis' : process.env.VERCEL ? 'none' : 'file'
@@ -227,6 +371,7 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
     return { ok: false, reason: 'No evaluator email address has been set by the administrator.' };
   }
 
+  const paper = session.paper || {};
   let res;
   try {
     res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
@@ -241,11 +386,12 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
           to_email: config.evaluatorEmail,
           evaluator_name: config.evaluatorName || '',
           candidate_name: session.name,
-          candidate_number: session.number || '',
-          test_title: config.testTitle,
+          candidate_number: session.number || session.studentId || '',
+          test_title: paper.testTitle || config.testTitle,
           submitted_at: new Date().toLocaleString('en-GB'),
-          task1_prompt: config.task1,
-          task2_prompt: config.task2,
+          batch_name: paper.batchName || '',
+          task1_prompt: paper.task1 || '',
+          task2_prompt: paper.task2 || '',
           task1_answer: answers[1] || '',
           task2_answer: answers[2] || '',
           task1_words: words(answers[1]),

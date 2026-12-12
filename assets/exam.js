@@ -1,4 +1,4 @@
-/* Student exam app: server-issued session + deadline, answers local, PDF built here, emailed by /api/submit. */
+/* Student exam app: rostered login, batch window, intro video, then a server-issued deadline. */
 (() => {
   'use strict';
 
@@ -8,13 +8,25 @@
   let cfg = null;
   let ses = null;
   let tick = null;
+  let portalTick = null;
   let savedTimer = null;
   let submitting = false;
+  let starting = false;
   let lastPdf = null; // { name, url }
 
   const words = (t) => (t && t.trim() ? t.trim().split(/\s+/).length : 0);
   const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function countdown(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return d ? `${d}d ${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(h)}:${pad(m)}:${pad(sec)}`;
+  }
 
   async function api(path, body) {
     const res = await fetch(path, body === undefined
@@ -22,7 +34,12 @@
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let data = {};
     try { data = await res.json(); } catch { /* non-JSON error page */ }
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
     return data;
   }
 
@@ -41,76 +58,181 @@
     err.hidden = false;
   }
 
+  function hideScreens() {
+    for (const id of ['login', 'portal', 'intro', 'exam', 'done']) $(id).hidden = true;
+  }
+
+  function showLogin() {
+    hideScreens();
+    $('login').hidden = false;
+    $('cand-id').focus();
+  }
+
   // ---------- boot ----------
   (async () => {
-    $('cand-name').focus();
+    $('cand-id').focus();
     try {
       cfg = await api('/api/config');
-      $('login-title').textContent = `${cfg.testTitle} · two tasks · ${cfg.durationMinutes} minutes`;
-      $('login-duration').textContent = cfg.durationMinutes;
-      if (!cfg.passwordSet) showLoginError('No test password has been set. Contact the administrator.');
+      $('login-title').textContent = `${cfg.testTitle} · two writing tasks`;
+      const portal = cfg.portal || {};
+      $('portal-state').textContent = portal.openNow
+        ? 'The portal is open.'
+        : portal.nextOpenAt
+          ? `Next window: ${new Date(portal.nextOpenAt).toLocaleString()}`
+          : 'The portal is currently closed.';
     } catch (err) {
       $('login-title').textContent = 'The test server is not reachable.';
       showLoginError(err.message);
     }
 
     try { ses = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { ses = null; }
-    if (ses) showExam();
+    if (ses && ses.sessionId) {
+      if (ses.deadline) showExam();
+      else showIntro();
+    }
   })();
 
   $('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = $('cand-name').value.trim();
-    const number = $('cand-no').value.trim();
+    const id = $('cand-id').value.trim();
     const password = $('cand-pass').value;
     const button = $('login-form').querySelector('button');
     const err = $('login-err');
     err.hidden = true;
 
-    if (!name) {
-      showLoginError('Enter your full name.');
+    if (!id) {
+      showLoginError('Enter your student ID.');
       return;
     }
 
     button.disabled = true;
-    button.textContent = 'Starting…';
+    button.textContent = 'Checking…';
     try {
-      const data = await api('/api/login', { name, number, password });
+      const data = await api('/api/login', { id, password });
       ses = {
         sessionId: data.sessionId,
         offset: data.now - Date.now(),
-        deadline: data.deadline,
-        name,
-        number,
+        deadline: 0,
+        studentId: data.student.id,
+        name: data.student.name,
+        number: data.student.number || '',
+        batchName: data.paper.batchName,
         taskTitle: data.paper.testTitle,
         durationMinutes: data.paper.durationMinutes,
         task1: data.paper.task1,
         task2: data.paper.task2,
         task1Image: data.paper.task1Image || '',
-        evaluatorEmail: data.paper.evaluatorEmail || '',
         task: 1,
         answers: { 1: '', 2: '' }
       };
       saveSession();
-      showExam();
+      showIntro();
     } catch (e2) {
-      showLoginError(e2.message);
-      if (/password/i.test(e2.message)) {
-        $('cand-pass').value = '';
-        $('cand-pass').focus();
+      if (e2.data && (e2.data.opensAt || e2.data.closedAt)) {
+        showPortal(e2.data);
+      } else {
+        showLoginError(e2.message);
+        if (e2.status === 401) {
+          $('cand-pass').value = '';
+          $('cand-pass').focus();
+        }
       }
     } finally {
       button.disabled = false;
-      button.textContent = 'Start test';
+      button.textContent = 'Sign in';
     }
   });
 
+  // ---------- portal window ----------
+  function showPortal(info = {}) {
+    hideScreens();
+    $('portal').hidden = false;
+    clearInterval(portalTick);
+
+    if (info.closedAt) {
+      $('portal-title').textContent = 'The test window has closed';
+      $('portal-msg').textContent = info.error || 'Your batch window has ended. Contact your administrator.';
+      $('portal-clock').textContent = '';
+      return;
+    }
+
+    $('portal-title').textContent = 'The portal is not open yet';
+    $('portal-msg').textContent = info.error
+      ? `${info.error}${info.batch ? ` (${info.batch})` : ''}`
+      : 'The test paper appears here when the portal opens.';
+    const render = () => {
+      const left = (info.opensAt || 0) - Date.now();
+      if (left <= 0) {
+        clearInterval(portalTick);
+        $('portal-clock').textContent = 'Opening now';
+        $('portal-msg').textContent = 'Sign in again to start the test.';
+        return;
+      }
+      $('portal-clock').textContent = `Opens in ${countdown(left)}`;
+    };
+    render();
+    portalTick = setInterval(render, 1000);
+  }
+
+  $('portal-back').addEventListener('click', () => {
+    clearInterval(portalTick);
+    showLogin();
+  });
+
+  // ---------- intro video ----------
+  function showIntro() {
+    hideScreens();
+    $('intro').hidden = false;
+    starting = false;
+    const video = $('intro-video');
+    video.muted = false;
+    video.currentTime = 0;
+    $('intro-play').hidden = true;
+    $('intro-skip').disabled = false;
+    const played = video.play();
+    if (played && played.catch) {
+      played.catch(() => { $('intro-play').hidden = false; });
+    }
+  }
+
+  $('intro-play').addEventListener('click', () => {
+    $('intro-play').hidden = true;
+    $('intro-video').play().catch(() => {});
+  });
+  $('intro-video').addEventListener('ended', beginTest);
+  $('intro-skip').addEventListener('click', beginTest);
+
+  async function beginTest() {
+    if (starting || !ses) return;
+    starting = true;
+    $('intro-skip').disabled = true;
+    try {
+      const data = await api('/api/start', { sessionId: ses.sessionId });
+      ses.deadline = data.deadline;
+      ses.startedAt = data.startedAt;
+      ses.offset = data.now - Date.now();
+      saveSession();
+      $('intro-skip').disabled = false;
+      showExam();
+    } catch (err) {
+      $('intro-skip').disabled = false;
+      starting = false;
+      if (err.status === 404 || err.status === 409) {
+        localStorage.removeItem(SESSION_KEY);
+        ses = null;
+        showPortal({ closedAt: err.data?.closedAt || Date.now(), error: err.message });
+      } else {
+        showLoginError(err.message);
+        showLogin();
+      }
+    }
+  }
+
   // ---------- exam ----------
   function showExam() {
-    $('login').hidden = true;
-    $('done').hidden = true;
+    hideScreens();
     $('exam').hidden = false;
-    $('top-cand').innerHTML = `<b>${esc(ses.name)}</b>${ses.number ? ' · ' + esc(ses.number) : ''}`;
+    $('top-cand').innerHTML = `<b>${esc(ses.name)}</b>${ses.number || ses.studentId ? ' · ' + esc(ses.number || ses.studentId) : ''}`;
     document.title = `${ses.taskTitle} — ${ses.name}`;
     renderTask(ses.task || 1);
     startTimer();
@@ -154,7 +276,7 @@
       img.alt = 'Task 1 chart';
       $('q-body').appendChild(img);
     }
-    $('task-label').textContent = `Writing Task ${n}`;
+    $('task-label').textContent = `Writing Task ${n}${ses.batchName ? ` · ${ses.batchName}` : ''}`;
     $('task-hint').textContent = n === 1
       ? 'You should spend about 20 minutes on this task.'
       : 'You should spend about 40 minutes on this task.';
@@ -240,7 +362,7 @@
 
     const statusEl = $('done-status');
     $('done-meta').textContent = `${ses.name}${ses.number ? ' · ' + ses.number : ''} · ${ses.taskTitle} · ${new Date().toLocaleString()}`;
-    $('exam').hidden = true;
+    hideScreens();
     $('done').hidden = false;
     statusEl.className = 'status';
     statusEl.textContent = auto ? 'Time is up. Preparing your answers…' : 'Preparing your answers…';
@@ -268,17 +390,17 @@
         pdfName: pdf.name
       });
     } catch (err) {
-      result = { emailed: false, reason: err.message, evaluator: ses.evaluatorEmail };
+      result = { emailed: false, reason: err.message, evaluator: '' };
     }
 
-    const evaluator = result.evaluator || ses.evaluatorEmail || 'the address set by the administrator';
+    const evaluator = result.evaluator || 'the address set by the administrator';
 
     if (result.emailed) {
       statusEl.className = 'status good';
       statusEl.textContent = `Your test has been emailed to ${evaluator} for evaluation. Keep the PDF copy below.`;
     } else {
       statusEl.className = 'status bad';
-      statusEl.textContent = `The email could not be sent (${result.reason}). Download the PDF and send it to ${evaluator} yourself.`;
+      statusEl.textContent = `The email could not be sent (${String(result.reason).replace(/\.$/, '')}). Download the PDF and send it to your evaluator yourself.`;
     }
 
     if (evaluator && evaluator.includes('@')) {
@@ -286,7 +408,7 @@
       mail.hidden = false;
       mail.href = `mailto:${encodeURIComponent(evaluator)}?subject=${encodeURIComponent(
         `IELTS Writing submission — ${ses.name}`
-      )}&body=${encodeURIComponent(`Candidate: ${ses.name}\nNumber: ${ses.number || '—'}\nTest: ${ses.taskTitle}\n\nPlease find my writing test PDF attached.`)}`;
+      )}&body=${encodeURIComponent(`Candidate: ${ses.name}\nNumber: ${ses.number || ses.studentId}\nTest: ${ses.taskTitle}\n\nPlease find my writing test PDF attached.`)}`;
     }
 
     localStorage.removeItem(SESSION_KEY);
@@ -344,6 +466,8 @@
       }
     };
 
+    const started = ses.startedAt || (ses.deadline - ses.durationMinutes * 60000);
+
     doc.setFillColor(31, 35, 40);
     doc.rect(0, 0, 210, 26, 'F');
     doc.setTextColor(255, 255, 255);
@@ -354,14 +478,16 @@
     doc.setFontSize(10);
     doc.text('Writing answer sheet — mock test', M, 19);
     doc.setFontSize(9);
-    doc.text(new Date(ses.deadline - ses.durationMinutes * 60000).toLocaleDateString(), 194, 19, { align: 'right' });
+    doc.text(new Date(started).toLocaleDateString(), 194, 19, { align: 'right' });
 
     y = 36;
     const info = [
       ['Candidate', ses.name],
+      ['Student ID', ses.studentId || '—'],
       ['Candidate number', ses.number || '—'],
       ['Test', ses.taskTitle],
-      ['Started', new Date(ses.deadline - ses.durationMinutes * 60000).toLocaleString()],
+      ['Batch', ses.batchName || '—'],
+      ['Started', new Date(started).toLocaleString()],
       ['Duration', `${ses.durationMinutes} minutes`]
     ];
     for (const [label, value] of info) {

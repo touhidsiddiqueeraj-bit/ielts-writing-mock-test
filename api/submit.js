@@ -16,6 +16,9 @@ export default async function handler(req, res) {
     if (session.submitted) {
       return res.status(409).json({ error: 'This test has already been submitted.' });
     }
+    if (!session.started || !session.deadline) {
+      return res.status(409).json({ error: 'This test has not been started yet.' });
+    }
     if (Date.now() > session.deadline + GRACE_MS) {
       return res.status(410).json({ error: 'The time limit for this test has passed.' });
     }

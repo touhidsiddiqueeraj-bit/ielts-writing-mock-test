@@ -1,14 +1,17 @@
-/* Admin console: config lives on the server, saved with the admin password. */
+/* Admin console: batches, question bank, student roster and email settings, stored on the server. */
 (() => {
   'use strict';
 
   const AUTH = 'ielts.admin';
   const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   let cfg = null;
   let password = sessionStorage.getItem(AUTH) || '';
-  let image = null; // null = unchanged, string = new value ('' clears)
+  let model = { batches: [], bank: { task1: [], task2: [] }, students: [] };
   let msgTimer = null;
+
+  const uid = () => Math.random().toString(36).slice(2, 10);
 
   async function api(path, body) {
     const res = await fetch(path, {
@@ -28,13 +31,25 @@
     el.className = bad ? 'bad' : '';
     el.hidden = false;
     clearTimeout(msgTimer);
-    msgTimer = setTimeout(() => { el.hidden = true; }, 5000);
+    msgTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
 
   function showLoginError(text) {
     const el = $('admin-err');
     el.textContent = text;
     el.hidden = false;
+  }
+
+  function toLocal(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function fromLocal(value) {
+    const t = value ? new Date(value).getTime() : 0;
+    return Number.isFinite(t) && t > 0 ? t : null;
   }
 
   // ---------- boot ----------
@@ -79,19 +94,27 @@
     location.reload();
   });
 
+  // ---------- panel ----------
   function showPanel(config) {
     cfg = config;
+    model = {
+      batches: (config.batches || []).map((b) => ({ ...b })),
+      bank: {
+        task1: (config.questionBank?.task1 || []).map((q) => ({ ...q })),
+        task2: (config.questionBank?.task2 || []).map((q) => ({ ...q }))
+      },
+      students: (config.students || []).map((s) => ({ ...s }))
+    };
+
     $('admin-login').hidden = true;
     $('admin-panel').hidden = false;
     $('f-title').value = cfg.testTitle || '';
-    $('f-duration').value = cfg.durationMinutes || 60;
-    $('f-task1').value = cfg.task1 || '';
-    $('f-task2').value = cfg.task2 || '';
     $('f-evaluator').value = cfg.evaluatorEmail || '';
     $('f-evaluator-name').value = cfg.evaluatorName || '';
     $('f-ejs-service').value = cfg.emailServiceId || '';
     $('f-ejs-template').value = cfg.emailTemplateId || '';
     $('f-ejs-private').value = '';
+    $('f-admin-pass').value = '';
     $('private-key-state').textContent = cfg.privateKeySet
       ? 'A private key is set. Leave the field blank to keep it.'
       : 'No private key set yet — paste the key from EmailJS → Account → API keys.';
@@ -100,27 +123,180 @@
     $('storage-warning').textContent = cfg.storage === 'none'
       ? 'No database is connected. Saving will fail: open Vercel → Storage → Create → Upstash for Redis and connect it to this project, then redeploy.'
       : '';
-    refreshStates();
-    setPreview(cfg.task1Image || '');
-  }
 
-  function refreshStates() {
-    $('student-pass-state').textContent = cfg.passwordSet
-      ? 'A student password is currently set.'
-      : 'No student password set — candidates cannot start the test.';
     $('email-state').textContent = cfg.emailReady
       ? 'Email is ready. Submissions are sent to the evaluator address above.'
       : `Email is not ready yet. Missing: ${(cfg.emailMissing || []).join(', ') || 'configuration'}.`;
     $('email-state').style.color = cfg.emailReady ? '#1a7f37' : '#b42318';
+
+    renderBank();
+    renderStudents();
+    renderBatches();
   }
 
-  function setPreview(src) {
-    const img = $('f-image-preview');
-    if (src) { img.src = src; img.hidden = false; }
-    else { img.removeAttribute('src'); img.hidden = true; }
+  // ---------- batches ----------
+  function batchSelect(selected) {
+    return model.batches.map((b) =>
+      `<option value="${esc(b.id)}"${b.id === selected ? ' selected' : ''}>${esc(b.name || 'Batch')}</option>`
+    ).join('');
   }
 
-  // ---------- image ----------
+  function questionSelect(kind, selected) {
+    return (model.bank[kind] || []).map((q) =>
+      `<option value="${esc(q.id)}"${q.id === selected ? ' selected' : ''}>${esc(q.title || 'Untitled')}</option>`
+    ).join('');
+  }
+
+  function renderBatches() {
+    const body = $('batches-body');
+    body.innerHTML = '';
+    if (!model.batches.length) {
+      body.innerHTML = '<tr><td colspan="7" class="empty">No batches yet.</td></tr>';
+      return;
+    }
+    model.batches.forEach((b, i) => {
+      const tr = document.createElement('tr');
+      tr.dataset.i = i;
+      tr.innerHTML = `
+        <td><input data-b="name" value="${esc(b.name)}" maxlength="60"></td>
+        <td><input type="datetime-local" data-b="openAt" value="${toLocal(b.openAt)}"></td>
+        <td><input type="datetime-local" data-b="closeAt" value="${toLocal(b.closeAt)}"></td>
+        <td class="narrow"><input type="number" min="1" max="180" data-b="durationMinutes" value="${b.durationMinutes || 60}"></td>
+        <td><select data-b="task1Id">${questionSelect('task1', b.task1Id)}</select></td>
+        <td><select data-b="task2Id">${questionSelect('task2', b.task2Id)}</select></td>
+        <td class="row-actions"><button class="mini" type="button" data-del-batch="${i}">Remove</button></td>`;
+      body.appendChild(tr);
+    });
+  }
+
+  $('batches-body').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr');
+    const field = e.target.dataset.b;
+    if (!tr || !field) return;
+    const batch = model.batches[Number(tr.dataset.i)];
+    if (!batch) return;
+    if (field === 'openAt' || field === 'closeAt') batch[field] = fromLocal(e.target.value);
+    else if (field === 'durationMinutes') batch[field] = Number(e.target.value) || 60;
+    else batch[field] = e.target.value;
+  });
+
+  $('batches-body').addEventListener('click', (e) => {
+    const idx = e.target.dataset.delBatch;
+    if (idx === undefined) return;
+    if (model.batches.length === 1) return message('Keep at least one batch.', true);
+    model.batches.splice(Number(idx), 1);
+    renderBatches();
+    renderStudents();
+  });
+
+  $('add-batch').addEventListener('click', () => {
+    model.batches.push({
+      id: uid(),
+      name: `Batch ${model.batches.length + 1}`,
+      openAt: null,
+      closeAt: null,
+      durationMinutes: 60,
+      task1Id: model.bank.task1[0]?.id || '',
+      task2Id: model.bank.task2[0]?.id || ''
+    });
+    renderBatches();
+    renderStudents();
+  });
+
+  // ---------- question bank ----------
+  function renderBank() {
+    for (const kind of ['task1', 'task2']) {
+      const box = $(`bank-${kind}`);
+      box.innerHTML = '';
+      if (!model.bank[kind].length) {
+        box.innerHTML = '<p class="empty">No questions saved yet.</p>';
+        continue;
+      }
+      model.bank[kind].forEach((q, i) => {
+        const card = document.createElement('div');
+        card.className = 'q-card';
+        card.dataset.kind = kind;
+        card.dataset.i = i;
+        card.innerHTML = `
+          <div class="q-line">
+            <input data-q="title" value="${esc(q.title)}" maxlength="120" placeholder="Short label">
+            <button class="mini" type="button" data-del-q="${kind}:${i}">Remove</button>
+          </div>
+          <textarea data-q="prompt" placeholder="Question text">${esc(q.prompt)}</textarea>
+          ${kind === 'task1' ? `
+            <label class="hint" style="display:block;margin-top:8px">Chart image (optional)</label>
+            <input type="file" accept="image/png,image/jpeg" data-img="${i}">
+            <img class="thumb" ${q.image ? `src="${q.image}"` : 'hidden'} alt="">
+            <button class="btn ghost" type="button" data-del-img="${i}" style="margin-top:8px" ${q.image ? '' : 'hidden'}>Remove image</button>
+          ` : ''}`;
+        box.appendChild(card);
+      });
+    }
+  }
+
+  $('bank-task1').addEventListener('input', (e) => onBankInput('task1', e));
+  $('bank-task2').addEventListener('input', (e) => onBankInput('task2', e));
+
+  function onBankInput(kind, e) {
+    const card = e.target.closest('.q-card');
+    const field = e.target.dataset.q;
+    if (!card || !field) return;
+    const q = model.bank[kind][Number(card.dataset.i)];
+    if (q) q[field] = e.target.value;
+  }
+
+  function onBankClick(kind, e) {
+    const del = e.target.dataset.delQ;
+    if (del) {
+      const idx = Number(del.split(':')[1]);
+      model.bank[kind].splice(idx, 1);
+      const fallback = model.bank[kind][0]?.id || '';
+      model.batches.forEach((b) => {
+        if (kind === 'task1' && !model.bank.task1.some((q) => q.id === b.task1Id)) b.task1Id = fallback;
+        if (kind === 'task2' && !model.bank.task2.some((q) => q.id === b.task2Id)) b.task2Id = fallback;
+      });
+      renderBank();
+      renderBatches();
+      return;
+    }
+    const delImg = e.target.dataset.delImg;
+    if (delImg !== undefined) {
+      model.bank[kind][Number(delImg)].image = '';
+      renderBank();
+    }
+  }
+
+  $('bank-task1').addEventListener('click', (e) => onBankClick('task1', e));
+  $('bank-task2').addEventListener('click', (e) => onBankClick('task2', e));
+
+  $('bank-task1').addEventListener('change', async (e) => {
+    if (e.target.dataset.img === undefined) return;
+    const card = e.target.closest('.q-card');
+    const file = e.target.files[0];
+    if (!card || !file) return;
+    const q = model.bank.task1[Number(card.dataset.i)];
+    try {
+      const dataUrl = await shrink(file);
+      if (dataUrl.length > 500000) throw new Error('too large');
+      q.image = dataUrl;
+      renderBank();
+      message('Image ready — save to apply it.');
+    } catch {
+      message('That image could not be prepared. Try a smaller PNG or JPEG.', true);
+      e.target.value = '';
+    }
+  });
+
+  $('add-task1').addEventListener('click', () => {
+    model.bank.task1.push({ id: uid(), title: '', prompt: '', image: '' });
+    renderBank();
+  });
+
+  $('add-task2').addEventListener('click', () => {
+    model.bank.task2.push({ id: uid(), title: '', prompt: '' });
+    renderBank();
+  });
+
   async function shrink(file) {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, 1100 / bitmap.width);
@@ -132,25 +308,57 @@
     return canvas.toDataURL('image/jpeg', 0.85);
   }
 
-  $('f-image').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const dataUrl = await shrink(file);
-      if (dataUrl.length > 500000) throw new Error('still too large');
-      image = dataUrl;
-      setPreview(image);
-      message('Image ready — save to apply it.');
-    } catch {
-      message('That image could not be prepared. Try a smaller PNG or JPEG.', true);
-      e.target.value = '';
+  // ---------- students ----------
+  function renderStudents() {
+    const body = $('students-body');
+    body.innerHTML = '';
+    if (!model.students.length) {
+      body.innerHTML = '<tr><td colspan="6" class="empty">No students yet. Add one below.</td></tr>';
+      return;
     }
+    model.students.forEach((s, i) => {
+      const tr = document.createElement('tr');
+      tr.dataset.i = i;
+      tr.innerHTML = `
+        <td><input data-s="id" value="${esc(s.id)}" maxlength="40" placeholder="e.g. 2026-014"></td>
+        <td><input data-s="name" value="${esc(s.name)}" maxlength="60"></td>
+        <td><input data-s="number" value="${esc(s.number || '')}" maxlength="30"></td>
+        <td><select data-s="batchId">${batchSelect(s.batchId)}</select></td>
+        <td><input type="password" data-s="password" autocomplete="new-password"
+             placeholder="${s.hasPassword ? 'Set — leave blank to keep' : 'Required'}"></td>
+        <td class="row-actions"><button class="mini" type="button" data-del-student="${i}">Remove</button></td>`;
+      body.appendChild(tr);
+    });
+  }
+
+  $('students-body').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr');
+    const field = e.target.dataset.s;
+    if (!tr || !field) return;
+    const student = model.students[Number(tr.dataset.i)];
+    if (student) student[field] = e.target.value;
   });
 
-  $('clear-image').addEventListener('click', () => {
-    image = '';
-    $('f-image').value = '';
-    setPreview('');
+  $('students-body').addEventListener('click', (e) => {
+    const idx = e.target.dataset.delStudent;
+    if (idx === undefined) return;
+    model.students.splice(Number(idx), 1);
+    renderStudents();
+  });
+
+  $('add-student').addEventListener('click', () => {
+    if (!model.batches.length) return message('Add a batch first.', true);
+    model.students.push({
+      id: '',
+      name: '',
+      number: '',
+      batchId: model.batches[0].id,
+      password: '',
+      hasPassword: false
+    });
+    renderStudents();
+    const rows = $('students-body').querySelectorAll('tr');
+    rows[rows.length - 1]?.querySelector('input')?.focus();
   });
 
   // ---------- save ----------
@@ -158,20 +366,26 @@
     const button = $('save');
     button.disabled = true;
     try {
+      const students = model.students.map((s) => ({
+        id: String(s.id || '').trim(),
+        name: s.name,
+        number: s.number,
+        batchId: s.batchId,
+        ...(s.password ? { password: s.password } : {})
+      }));
+
       const patch = {
         password,
         testTitle: $('f-title').value,
-        durationMinutes: $('f-duration').value,
-        task1: $('f-task1').value,
-        task2: $('f-task2').value,
         evaluatorEmail: $('f-evaluator').value,
         evaluatorName: $('f-evaluator-name').value,
         emailServiceId: $('f-ejs-service').value,
-        emailTemplateId: $('f-ejs-template').value
+        emailTemplateId: $('f-ejs-template').value,
+        questionBank: model.bank,
+        batches: model.batches,
+        students
       };
-      if (image !== null) patch.task1Image = image;
       if ($('f-ejs-private').value) patch.emailPrivateKey = $('f-ejs-private').value;
-      if ($('f-student-pass').value) patch.studentPassword = $('f-student-pass').value;
       if ($('f-admin-pass').value) patch.adminPassword = $('f-admin-pass').value;
 
       const next = await api('/api/admin/save', patch);
@@ -179,13 +393,9 @@
         password = patch.adminPassword;
         sessionStorage.setItem(AUTH, password);
       }
-      image = null;
-      $('f-student-pass').value = '';
-      $('f-admin-pass').value = '';
-      $('f-ejs-private').value = '';
       showPanel(next);
       $('admin-state').textContent = 'Saved';
-      message('Settings saved — candidates see them on their next login.');
+      message('Settings saved — candidates see them on their next sign-in.');
     } catch (err) {
       message(err.message, true);
     } finally {

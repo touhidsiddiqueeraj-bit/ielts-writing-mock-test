@@ -1,76 +1,99 @@
 # IELTS Writing — mock test (Vercel)
 
-A computer-delivered IELTS writing test with an admin console. Candidates get a server-issued 60-minute
-deadline, a live word counter, autosave and a review screen; on submit the answers are turned into a PDF answer
-sheet and emailed to the evaluator. Settings are stored server-side, so a change made by the administrator applies
-to every candidate on the next login — no redeploy.
+A computer-delivered IELTS writing test with an administrator console. Candidates sign in with their own ID and
+password, watch a one-minute introduction, then get a server-issued deadline for their batch. On submit the answers
+become a PDF answer sheet, are stored for 30 days and a private link is emailed to the evaluator.
 
 - `/` — student test
 - `/admin` — administrator console
 
-Default passwords: student `ielts2026`, admin `admin123`. Change both from the admin console.
+Everything is stored server-side, so an admin change applies on the next sign-in — no redeploy.
+
+## What the administrator controls
+
+- **Batches** — each batch has a name, an opening time, a closing time, a duration and its own Task 1 / Task 2
+  questions. A student can only sign in while their batch window is open; the countdown is shown before it opens.
+- **Question bank** — any number of saved Task 1 questions (with an optional chart image) and Task 2 questions.
+- **Students** — ID, name, candidate number, batch and password. Passwords are hashed on the server and cannot be
+  read back; an admin can set a new one at any time.
+- **Evaluation email** — evaluator address, EmailJS service / template IDs and the private key.
+- **Test title** and the admin password.
 
 ## Architecture
 
-Static HTML/CSS/JS plus four Vercel Node functions. No framework, no build step, no dependencies.
+Static HTML/CSS/JS plus Vercel Node functions. No framework, no build step, no runtime dependencies.
 
 | Path | Purpose |
 | --- | --- |
-| `GET /api/config` | public paper, title, duration, whether a password / email is set |
-| `POST /api/login` | checks the student password, creates a session with the server deadline |
-| `POST /api/submit` | validates the session, stores the PDF, emails the evaluator a link via EmailJS |
+| `GET /api/config` | title and whether any batch window is open |
+| `POST /api/login` | student ID + password → session, batch paper, or the window times |
+| `POST /api/start` | called after the intro video; issues the real deadline (capped by the batch close time) |
+| `POST /api/submit` | validates the session, stores the PDF, emails the evaluator a link |
 | `GET /api/file?id=` | returns a stored answer-sheet PDF |
-| `POST /api/admin/config` | returns the full settings for the admin console (admin password) |
+| `POST /api/admin/config` | full settings for the console (admin password) |
 | `POST /api/admin/save` | saves settings (admin password) |
 
-- **Storage:** Upstash Redis (Vercel Marketplace) through its REST API; in local development it falls back to
-  `.data/config.json` and in-memory sessions.
-- **PDF:** built in the candidate's browser with jsPDF, uploaded as base64 on submit.
-- **Email:** sent from the server only. The EmailJS private key never reaches the browser, so the browser cannot
-  send mail on its own.
-- **Answer sheet link:** the submitted PDF is kept in Redis (or `.data/sheets/` in dev) for 30 days and served at
-  `/api/file?id=<random 128-bit id>`. The link is the only credential, so treat the email as confidential.
+- **Storage:** Upstash Redis (Vercel Marketplace) via its REST API. In local development it falls back to
+  `.data/config.json`, `.data/sheets/` and in-memory sessions.
+- **PDF:** built in the candidate's browser with jsPDF and posted as base64.
+- **Email:** sent from the server only. EmailJS attachments are a paid feature, so the server keeps the PDF for
+  30 days and passes `{{pdf_url}}` instead.
 
 ## Deploy to Vercel
 
 1. Push this repo, then **Add New → Project** in Vercel and import it. Framework preset: **Other**, no build
    command, root directory `/`.
 2. **Storage → Create Database → Upstash for Redis** (free plan) and connect it to the project. Vercel injects
-   `KV_REST_API_URL` and `KV_REST_API_TOKEN`; the app picks them up on redeploy.
-3. **Settings → Environment Variables**: add
-   `EMAILJS_PRIVATE_KEY` = the private key from EmailJS → Account → API keys. Alternatively, paste the key
-   into the admin console (*Evaluation email → EmailJS private key*) — it is stored server-side and never
-   exposed to candidates.
-   Optional: `EMAILJS_PUBLIC_KEY` (the public key is already the built-in default),
-   `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `STUDENT_PASSWORD`, `ADMIN_PASSWORD`.
-4. Deploy, open `https://<project>.vercel.app/admin`, sign in with `admin123`, set the student password and the
-   evaluator address, then save.
-5. Open `/` and take the test once with the student password to confirm the email arrives.
+   `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+3. Optional environment variables: `EMAILJS_PRIVATE_KEY`, `EMAILJS_PUBLIC_KEY` (public key has a built-in default),
+   `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `ADMIN_PASSWORD`. All except the admin password can also be set in
+   the console.
+4. Deploy, open `/admin`, sign in, add a batch and your students, then set the evaluator address and save.
+5. Open `/` and take the test once as a student to confirm the email and its PDF link.
 
-Without a Redis store the student flow still works with the built-in paper, but saving settings from the admin
-console fails with a clear message. Connecting a store or changing environment variables only takes effect on a
-new deployment — push any commit (or hit Redeploy in Vercel) to rebuild.
+Connecting a store or changing environment variables only takes effect on a new deployment — push any commit or
+hit **Redeploy**.
 
 ## EmailJS setup
 
-1. Create an account at <https://www.emailjs.com>, add an email service and a template.
-2. Account → Security: enable **hybrid API access** (this is what lets the server send with the private key).
-   Copy the **private key** from Account → API keys into the admin console (or `EMAILJS_PRIVATE_KEY`).
-3. Template: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`,
-   body = whatever you like using the variables below.
-4. Attachments are a paid EmailJS feature, so the PDF is not attached. The server stores each answer sheet for 30
-   days and passes a private link as `{{pdf_url}}`; add `<a href="{{pdf_url}}">Open the writing script (PDF)</a>`
-   to the body. Anyone with the link can open the PDF.
-5. Paste the **template ID** into the admin console. The service ID defaults to `ielts`; change it there or with
-   `EMAILJS_SERVICE_ID` if yours differs.
+1. Create an account, add an email service and a template.
+2. Account → Security: enable **hybrid API access**. Copy the **private key** into the admin console.
+3. Template: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`.
+4. Paste this body (HTML view) and link the PDF with `{{pdf_url}}`:
 
-Template variables: `to_email`, `evaluator_name`, `candidate_name`, `candidate_number`, `test_title`,
+```html
+<p><strong>{{test_title}}</strong></p>
+<p>Candidate: {{candidate_name}} ({{candidate_number}})<br>
+Batch: {{batch_name}} · Submitted: {{submitted_at}}</p>
+<p><a href="{{pdf_url}}"><strong>Open the writing script (PDF)</strong></a></p>
+<h3>Task 1 — {{task1_words}} words</h3>
+<p><em>{{task1_prompt}}</em></p>
+<pre style="white-space:pre-wrap;font-family:inherit">{{task1_answer}}</pre>
+<h3>Task 2 — {{task2_words}} words</h3>
+<p><em>{{task2_prompt}}</em></p>
+<pre style="white-space:pre-wrap;font-family:inherit">{{task2_answer}}</pre>
+```
+
+Variables: `to_email`, `evaluator_name`, `candidate_name`, `candidate_number`, `batch_name`, `test_title`,
 `submitted_at`, `task1_prompt`, `task1_answer`, `task1_words`, `task2_prompt`, `task2_answer`, `task2_words`,
 `pdf_name`, `pdf_url`.
 
 The PDF contains the candidate details, both questions and answers with word counts, and an examiner assessment
 sheet: Task Achievement / Task Response, Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy,
-band boxes, overall comments and signature — ready to mark and return.
+band boxes, comments and signature.
+
+## The intro video
+
+`assets/intro.mp4` is a ~59 second spoken introduction shown after sign-in. It is generated from
+`tools/make-intro.py`:
+
+```sh
+pip install --user edge-tts      # once
+python3 tools/make-intro.py      # rewrites assets/intro.mp4
+```
+
+The script needs `ffmpeg`, Pillow and a network connection for the voice. Edit the `SLIDES` list to change the
+wording; each slide carries its own narration and the timing follows the audio.
 
 ## Local development
 
@@ -78,23 +101,23 @@ band boxes, overall comments and signature — ready to mark and return.
 npm run dev          # http://localhost:3000, admin at /admin
 ```
 
-No install needed. Copy `.env.example` to `.env.local` and put the EmailJS private key there. Local settings are
-written to `.data/config.json` (git-ignored); sessions live in memory.
+No install needed. Copy `.env.example` to `.env.local` for the EmailJS key. Local settings go to `.data/`
+(git-ignored); sessions live in memory.
 
 ## Behaviour details
 
-- The deadline comes from the server. Reloading, closing the tab or sleeping the laptop does not stop the clock;
-  when it reaches zero the test submits itself.
-- Answers are saved on every keystroke in the candidate's browser, so a refresh resumes the same test.
-- Submitting twice is blocked server-side; a session stays valid for 24 hours and accepts a submission up to
-  10 minutes after the deadline as a grace period.
-- The admin can change the paper, the image, the password and the evaluator while someone is mid-test; the
-  candidate keeps the paper they started with.
+- The deadline comes from the server and is capped by the batch closing time. The intro video does not consume test
+  time; the clock starts when the video ends or is skipped.
+- Reloading, closing the tab or sleeping the laptop does not stop the clock; at zero the test submits itself.
+- Answers are saved on every keystroke in the browser, so a refresh resumes the same test.
+- Submitting twice is blocked server-side; a session lasts 24 hours and accepts a submission up to 10 minutes after
+  the deadline.
+- A student who signs in again before submitting starts a fresh session.
 
 ## Limits
 
-- The password is a gate, not real security: it is checked server-side against a SHA-256 hash, but anyone with the
-  paper can still hand their login to someone else. Fine for practice tests, not for high-stakes exams.
-- One Redis store holds a single test paper — this is a single-class mock test, not a multi-tenant product.
-- EmailJS free-plan limits and attachment support apply; if the attachment variable is missing, the evaluator still
-  receives both answers in the email body.
+- The password is a gate, not real security. Fine for practice tests, not for high-stakes exams.
+- One Redis store holds one set of settings — this is a single-centre mock test, not a multi-tenant product.
+- The answer-sheet link is the only credential for that PDF: anyone the email is forwarded to can open it.
+- EmailJS free-plan limits apply. A very large PDF could exceed the Redis value limit; the email still carries both
+  answers in the body.

@@ -1,44 +1,53 @@
-import { loadConfig, hash, createSession, readBody } from './_lib.js';
+import { loadConfig, hash, findStudent, batchFor, paperFor, createSession, readBody } from './_lib.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { name, number = '', password = '' } = readBody(req);
-  const candidate = String(name || '').trim().slice(0, 60);
-  if (!candidate) return res.status(400).json({ error: 'Enter your full name.' });
+  const { id = '', password = '' } = readBody(req);
+  const studentId = String(id || '').trim().slice(0, 40);
+  if (!studentId) return res.status(400).json({ error: 'Enter your student ID.' });
 
   try {
     const config = await loadConfig();
-    if (!config.studentPasswordHash) {
-      return res.status(403).json({ error: 'No test password has been set. Contact the administrator.' });
-    }
-    if (hash(password) !== config.studentPasswordHash) {
-      return res.status(401).json({ error: 'Incorrect password. Check the password given to you by the administrator.' });
+    if (!config.students.length) {
+      return res.status(403).json({ error: 'No students have been registered yet. Ask the administrator.' });
     }
 
+    const student = findStudent(config, studentId);
+    // Same message for an unknown ID and a wrong password: the roster is not public.
+    if (!student || hash(password) !== student.passwordHash) {
+      return res.status(401).json({ error: 'Student ID or password is incorrect.' });
+    }
+
+    const batch = batchFor(config, student.batchId);
     const now = Date.now();
-    const deadline = now + config.durationMinutes * 60000;
+
+    if (batch.openAt && now < batch.openAt) {
+      return res.status(409).json({ error: 'The test portal has not opened yet.', opensAt: batch.openAt, batch: batch.name });
+    }
+    if (batch.closeAt && now > batch.closeAt) {
+      return res.status(409).json({ error: 'The test window for your batch has closed.', closedAt: batch.closeAt, batch: batch.name });
+    }
+
+    const paper = paperFor(config, batch);
     const sessionId = await createSession({
-      name: candidate,
-      number: String(number || '').trim().slice(0, 30),
-      startedAt: now,
-      deadline,
+      studentId: student.id,
+      name: student.name,
+      number: student.number,
+      batchId: batch.id,
+      paper,
+      createdAt: now,
+      started: false,
       submitted: false
     });
 
     res.status(200).json({
       sessionId,
       now,
-      deadline,
-      paper: {
-        testTitle: config.testTitle,
-        durationMinutes: config.durationMinutes,
-        task1: config.task1,
-        task2: config.task2,
-        task1Image: config.task1Image,
-        evaluatorEmail: config.evaluatorEmail
-      }
+      student: { id: student.id, name: student.name, number: student.number || '' },
+      batch: { name: batch.name, closeAt: batch.closeAt || null },
+      paper
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

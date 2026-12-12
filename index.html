@@ -15,21 +15,41 @@
     <h1>Writing test</h1>
     <p class="muted small" id="login-title">Loading…</p>
     <form id="login-form" autocomplete="off">
-      <label>Full name
-        <input id="cand-name" required maxlength="60">
+      <label>Student ID
+        <input id="cand-id" required maxlength="40" autocomplete="username">
       </label>
-      <label>Candidate number <span class="muted small">(optional)</span>
-        <input id="cand-no" maxlength="30">
+      <label>Password
+        <input id="cand-pass" type="password" required autocomplete="current-password">
       </label>
-      <label>Test password
-        <input id="cand-pass" type="password" required>
-      </label>
-      <button class="btn primary" type="submit">Start test</button>
+      <button class="btn primary" type="submit">Sign in</button>
       <p class="err" id="login-err" hidden></p>
     </form>
     <div class="login-foot">
-      <span class="muted">Duration: <span id="login-duration">60</span> minutes</span>
+      <span class="muted small" id="portal-state">Checking the portal…</span>
       <a href="admin.html">Administrator</a>
+    </div>
+  </div>
+</div>
+
+<!-- ---------- portal window ---------- -->
+<div id="portal" class="screen" hidden>
+  <div class="login-card">
+    <div class="brand">IELTS<span>on computer</span></div>
+    <h1 id="portal-title">Portal closed</h1>
+    <p class="muted" id="portal-msg"></p>
+    <p class="portal-clock" id="portal-clock"></p>
+    <button class="btn ghost" id="portal-back" type="button">Back to sign in</button>
+  </div>
+</div>
+
+<!-- ---------- intro video ---------- -->
+<div id="intro" class="screen" hidden>
+  <div class="intro-wrap">
+    <video id="intro-video" src="assets/intro.mp4" playsinline preload="auto"></video>
+    <button class="btn primary intro-play" id="intro-play" type="button" hidden>Play introduction</button>
+    <div class="intro-bar">
+      <span class="muted small">A one-minute introduction to the test. Your time starts when the video ends.</span>
+      <button class="btn ghost" id="intro-skip" type="button">Skip intro</button>
     </div>
   </div>
 </div>
