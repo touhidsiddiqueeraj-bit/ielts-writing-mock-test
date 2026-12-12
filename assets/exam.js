@@ -1,15 +1,13 @@
-/* Student exam app. Static site: answers live in localStorage, PDF is built in the browser. */
+/* Student exam app: server-issued session + deadline, answers local, PDF built here, emailed by /api/submit. */
 (() => {
   'use strict';
 
-  const SETTINGS_KEY = 'ielts.settings';
   const SESSION_KEY = 'ielts.session';
   const $ = (id) => document.getElementById(id);
 
   let cfg = null;
   let ses = null;
   let tick = null;
-  let saveTimer = null;
   let savedTimer = null;
   let submitting = false;
   let lastPdf = null; // { name, url }
@@ -18,22 +16,14 @@
   const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  async function sha256(text) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  async function loadConfig() {
-    const merged = JSON.parse(JSON.stringify(window.IELTS.defaults));
-    try {
-      const res = await fetch('data/test.json', { cache: 'no-store' });
-      if (res.ok) Object.assign(merged, await res.json());
-    } catch { /* no published pack: keep defaults */ }
-    try {
-      const local = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-      Object.assign(merged, local);
-    } catch { /* ignore corrupted settings */ }
-    return merged;
+  async function api(path, body) {
+    const res = await fetch(path, body === undefined
+      ? { headers: { 'Cache-Control': 'no-store' } }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let data = {};
+    try { data = await res.json(); } catch { /* non-JSON error page */ }
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
   }
 
   const saveSession = () => localStorage.setItem(SESSION_KEY, JSON.stringify(ses));
@@ -45,60 +35,74 @@
     savedTimer = setTimeout(() => { el.textContent = 'Answers are saved automatically'; }, 1500);
   }
 
+  function showLoginError(text) {
+    const err = $('login-err');
+    err.textContent = text;
+    err.hidden = false;
+  }
+
   // ---------- boot ----------
   (async () => {
-    cfg = await loadConfig();
-    $('login-title').textContent = `${cfg.testTitle} · two tasks · ${cfg.durationMinutes} minutes`;
-    $('login-duration').textContent = cfg.durationMinutes;
+    $('cand-name').focus();
+    try {
+      cfg = await api('/api/config');
+      $('login-title').textContent = `${cfg.testTitle} · two tasks · ${cfg.durationMinutes} minutes`;
+      $('login-duration').textContent = cfg.durationMinutes;
+      if (!cfg.passwordSet) showLoginError('No test password has been set. Contact the administrator.');
+    } catch (err) {
+      $('login-title').textContent = 'The test server is not reachable.';
+      showLoginError(err.message);
+    }
 
     try { ses = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { ses = null; }
-    if (ses) { showExam(); return; }
-    $('cand-name').focus();
+    if (ses) showExam();
   })();
 
   $('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('cand-name').value.trim();
     const number = $('cand-no').value.trim();
-    const pass = $('cand-pass').value;
+    const password = $('cand-pass').value;
+    const button = $('login-form').querySelector('button');
     const err = $('login-err');
     err.hidden = true;
 
-    if (!cfg.studentPasswordHash) {
-      err.textContent = 'No test password has been set. Contact the administrator.';
-      err.hidden = false;
-      return;
-    }
-    if (!crypto.subtle) {
-      err.textContent = 'The password check needs a secure connection. Open the page over https or localhost.';
-      err.hidden = false;
-      return;
-    }
-    const hash = await sha256(pass);
-    if (hash !== cfg.studentPasswordHash) {
-      err.textContent = 'Incorrect password. Check the password given to you by the administrator.';
-      err.hidden = false;
-      $('cand-pass').value = '';
-      $('cand-pass').focus();
+    if (!name) {
+      showLoginError('Enter your full name.');
       return;
     }
 
-    const now = Date.now();
-    ses = {
-      name,
-      number,
-      startedAt: now,
-      deadline: now + cfg.durationMinutes * 60000,
-      durationMinutes: cfg.durationMinutes,
-      testTitle: cfg.testTitle,
-      task1: cfg.task1,
-      task2: cfg.task2,
-      task1Image: cfg.task1Image || '',
-      task: 1,
-      answers: { 1: '', 2: '' }
-    };
-    saveSession();
-    showExam();
+    button.disabled = true;
+    button.textContent = 'Starting…';
+    try {
+      const data = await api('/api/login', { name, number, password });
+      ses = {
+        sessionId: data.sessionId,
+        offset: data.now - Date.now(),
+        deadline: data.deadline,
+        name,
+        number,
+        taskTitle: data.paper.testTitle,
+        durationMinutes: data.paper.durationMinutes,
+        task1: data.paper.task1,
+        task2: data.paper.task2,
+        task1Image: data.paper.task1Image || '',
+        evaluatorEmail: data.paper.evaluatorEmail || '',
+        task: 1,
+        answers: { 1: '', 2: '' }
+      };
+      saveSession();
+      showExam();
+    } catch (e2) {
+      showLoginError(e2.message);
+      if (/password/i.test(e2.message)) {
+        $('cand-pass').value = '';
+        $('cand-pass').focus();
+      }
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Start test';
+    }
   });
 
   // ---------- exam ----------
@@ -107,6 +111,7 @@
     $('done').hidden = true;
     $('exam').hidden = false;
     $('top-cand').innerHTML = `<b>${esc(ses.name)}</b>${ses.number ? ' · ' + esc(ses.number) : ''}`;
+    document.title = `${ses.taskTitle} — ${ses.name}`;
     renderTask(ses.task || 1);
     startTimer();
     window.addEventListener('beforeunload', warnLeave);
@@ -118,10 +123,14 @@
     e.returnValue = '';
   }
 
+  function remaining() {
+    return ses.deadline - (Date.now() + (ses.offset || 0));
+  }
+
   function startTimer() {
     clearInterval(tick);
     const render = () => {
-      const left = ses.deadline - Date.now();
+      const left = remaining();
       $('clock').textContent = mmss(Math.max(0, Math.ceil(left / 1000)));
       $('timer').classList.toggle('low', left <= 300000);
       if (left <= 0) {
@@ -133,16 +142,12 @@
     tick = setInterval(render, 500);
   }
 
-  function taskText(n) {
-    return n === 1 ? ses.task1 : ses.task2;
-  }
-
   function renderTask(n) {
     if (ses.answers[ses.task] !== undefined) flushAnswer();
     ses.task = n;
     saveSession();
 
-    $('q-body').innerHTML = esc(taskText(n));
+    $('q-body').innerHTML = esc(n === 1 ? ses.task1 : ses.task2);
     if (n === 1 && ses.task1Image) {
       const img = document.createElement('img');
       img.src = ses.task1Image;
@@ -177,8 +182,8 @@
     if (!ses) return;
     ses.answers[ses.task] = $('answer').value;
     updateCount();
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { saveSession(); flashSaved(); }, 400);
+    saveSession();
+    flashSaved();
   });
 
   document.querySelectorAll('.tab').forEach((btn) => {
@@ -234,50 +239,58 @@
     lockUI(auto ? 'Submitting…' : null);
 
     const statusEl = $('done-status');
-    $('done-meta').textContent = `${ses.name}${ses.number ? ' · ' + ses.number : ''} · ${ses.testTitle} · ${new Date().toLocaleString()}`;
+    $('done-meta').textContent = `${ses.name}${ses.number ? ' · ' + ses.number : ''} · ${ses.taskTitle} · ${new Date().toLocaleString()}`;
     $('exam').hidden = true;
     $('done').hidden = false;
     statusEl.className = 'status';
-    statusEl.textContent = auto ? 'Time is up. Generating your answer PDF…' : 'Generating your answer PDF…';
+    statusEl.textContent = auto ? 'Time is up. Preparing your answers…' : 'Preparing your answers…';
 
     let pdf;
     try {
       pdf = await buildPdf();
     } catch (err) {
       statusEl.className = 'status bad';
-      statusEl.textContent = `Your answers are saved in this browser, but the PDF could not be created (${err.message}).`;
+      statusEl.textContent = `Your answers could not be turned into a PDF (${err.message}).`;
       submitting = false;
       window.removeEventListener('beforeunload', warnLeave);
       return;
     }
     lastPdf = pdf;
-    $('download-pdf').onclick = () => downloadPdf();
+    $('download-pdf').onclick = downloadPdf;
 
-    const sent = await sendEmail(pdf);
-    const evaluator = cfg.evaluatorEmail || 'the address set by the administrator';
-
-    if (sent.ok) {
-      statusEl.className = 'status good';
-      statusEl.textContent = `Your test has been emailed to ${evaluator} for evaluation. Keep the PDF copy below.`;
-    } else if (sent.reason === 'not-configured') {
-      statusEl.className = 'status bad';
-      statusEl.textContent = `Email delivery is not configured. Download the PDF and send it to ${evaluator} yourself.`;
-    } else {
-      statusEl.className = 'status bad';
-      statusEl.textContent = `The email could not be sent (${sent.reason}). Download the PDF and send it to ${evaluator} yourself.`;
+    statusEl.textContent = 'Sending your answers for evaluation…';
+    let result;
+    try {
+      result = await api('/api/submit', {
+        sessionId: ses.sessionId,
+        answers: ses.answers,
+        pdfBase64: pdf.base64,
+        pdfName: pdf.name
+      });
+    } catch (err) {
+      result = { emailed: false, reason: err.message, evaluator: ses.evaluatorEmail };
     }
 
-    if (cfg.evaluatorEmail) {
+    const evaluator = result.evaluator || ses.evaluatorEmail || 'the address set by the administrator';
+
+    if (result.emailed) {
+      statusEl.className = 'status good';
+      statusEl.textContent = `Your test has been emailed to ${evaluator} for evaluation. Keep the PDF copy below.`;
+    } else {
+      statusEl.className = 'status bad';
+      statusEl.textContent = `The email could not be sent (${result.reason}). Download the PDF and send it to ${evaluator} yourself.`;
+    }
+
+    if (evaluator && evaluator.includes('@')) {
       const mail = $('mailto');
       mail.hidden = false;
-      mail.href = `mailto:${encodeURIComponent(cfg.evaluatorEmail)}?subject=${encodeURIComponent(
+      mail.href = `mailto:${encodeURIComponent(evaluator)}?subject=${encodeURIComponent(
         `IELTS Writing submission — ${ses.name}`
-      )}&body=${encodeURIComponent(`Candidate: ${ses.name}\nNumber: ${ses.number || '—'}\nTest: ${ses.testTitle}\n\nPlease find my writing test PDF attached.`)}`;
+      )}&body=${encodeURIComponent(`Candidate: ${ses.name}\nNumber: ${ses.number || '—'}\nTest: ${ses.taskTitle}\n\nPlease find my writing test PDF attached.`)}`;
     }
 
     localStorage.removeItem(SESSION_KEY);
     window.removeEventListener('beforeunload', warnLeave);
-    downloadPdf();
   }
 
   function downloadPdf() {
@@ -286,47 +299,6 @@
     a.href = lastPdf.url;
     a.download = lastPdf.name;
     a.click();
-  }
-
-  async function sendEmail(pdf) {
-    const e = cfg.email || {};
-    if (!e.publicKey || !e.serviceId || !e.templateId || !cfg.evaluatorEmail) {
-      return { ok: false, reason: 'not-configured' };
-    }
-    try {
-      const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          service_id: e.serviceId,
-          template_id: e.templateId,
-          user_id: e.publicKey,
-          template_params: {
-            to_email: cfg.evaluatorEmail,
-            evaluator_name: cfg.evaluatorName || '',
-            candidate_name: ses.name,
-            candidate_number: ses.number || '',
-            test_title: ses.testTitle,
-            submitted_at: new Date().toLocaleString(),
-            task1_prompt: ses.task1,
-            task2_prompt: ses.task2,
-            task1_answer: ses.answers[1],
-            task2_answer: ses.answers[2],
-            task1_words: words(ses.answers[1]),
-            task2_words: words(ses.answers[2]),
-            pdf_name: pdf.name,
-            pdf_base64: pdf.base64
-          }
-        })
-      });
-      if (!res.ok) {
-        const body = await res.text();
-        throw new Error(body.replace(/\s+/g, ' ').slice(0, 120) || `HTTP ${res.status}`);
-      }
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, reason: err.message };
-    }
   }
 
   // ---------- PDF ----------
@@ -382,14 +354,14 @@
     doc.setFontSize(10);
     doc.text('Writing answer sheet — mock test', M, 19);
     doc.setFontSize(9);
-    doc.text(new Date(ses.startedAt).toLocaleDateString(), 194, 19, { align: 'right' });
+    doc.text(new Date(ses.deadline - ses.durationMinutes * 60000).toLocaleDateString(), 194, 19, { align: 'right' });
 
     y = 36;
     const info = [
       ['Candidate', ses.name],
       ['Candidate number', ses.number || '—'],
-      ['Test', ses.testTitle],
-      ['Started', new Date(ses.startedAt).toLocaleString()],
+      ['Test', ses.taskTitle],
+      ['Started', new Date(ses.deadline - ses.durationMinutes * 60000).toLocaleString()],
       ['Duration', `${ses.durationMinutes} minutes`]
     ];
     for (const [label, value] of info) {

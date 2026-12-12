@@ -56,7 +56,7 @@
       <div class="field">
         <label for="f-image">Task 1 chart image (optional)</label>
         <input id="f-image" type="file" accept="image/png,image/jpeg">
-        <div class="hint">PNG or JPEG, keep it under 1 MB. Replaces the current image.</div>
+        <div class="hint">PNG or JPEG. Large images are resized automatically.</div>
         <img id="f-image-preview" class="thumb" alt="" hidden>
         <button class="btn ghost" id="clear-image" type="button" style="margin-top:8px">Remove image</button>
       </div>
@@ -94,49 +94,40 @@
           <input id="f-evaluator-name" type="text" placeholder="Optional">
         </div>
       </div>
-      <p class="hint" style="margin:0 0 14px">
-        Email is sent from the browser with EmailJS (free plan) — create a service, a template and copy the three
-        keys from your EmailJS dashboard. Template variables: <code>to_email</code>, <code>candidate_name</code>,
-        <code>candidate_number</code>, <code>test_title</code>, <code>submitted_at</code>,
-        <code>task1_prompt</code>, <code>task1_answer</code>, <code>task1_words</code>, <code>task2_prompt</code>,
-        <code>task2_answer</code>, <code>task2_words</code>, <code>pdf_name</code>, <code>pdf_base64</code>.
-        Add an attachment variable named <code>pdf_base64</code> to attach the PDF.
-      </p>
       <div class="grid2">
-        <div class="field">
-          <label for="f-ejs-key">EmailJS public key</label>
-          <input id="f-ejs-key" type="text" placeholder="user_xxx">
-        </div>
         <div class="field">
           <label for="f-ejs-service">EmailJS service ID</label>
           <input id="f-ejs-service" type="text" placeholder="service_xxx">
         </div>
+        <div class="field">
+          <label for="f-ejs-template">EmailJS template ID</label>
+          <input id="f-ejs-template" type="text" placeholder="template_xxx">
+        </div>
       </div>
-      <div class="field">
-        <label for="f-ejs-template">EmailJS template ID</label>
-        <input id="f-ejs-template" type="text" placeholder="template_xxx">
-      </div>
+      <p class="hint" style="margin:0">
+        The EmailJS public and private keys live in the server environment
+        (<code>EMAILJS_PUBLIC_KEY</code>, <code>EMAILJS_PRIVATE_KEY</code>) and never reach the browser.
+        Template variables: <code>to_email</code>, <code>candidate_name</code>, <code>candidate_number</code>,
+        <code>test_title</code>, <code>submitted_at</code>, <code>task1_prompt</code>, <code>task1_answer</code>,
+        <code>task1_words</code>, <code>task2_prompt</code>, <code>task2_answer</code>, <code>task2_words</code>,
+        <code>pdf_name</code>, <code>pdf_base64</code>. Add an attachment variable named
+        <code>pdf_base64</code> to attach the PDF.
+      </p>
+      <p class="hint" id="email-state" style="margin:10px 0 0"></p>
     </div>
 
     <div class="actions">
       <button class="btn primary" id="save" type="button">Save settings</button>
-      <button class="btn ghost" id="export" type="button">Download test pack</button>
-      <label class="btn ghost" style="margin:0">
-        Import test pack
-        <input id="import" type="file" accept="application/json" hidden>
-      </label>
-      <button class="btn ghost" id="reset" type="button">Reset to published pack</button>
       <span id="admin-msg" hidden></span>
     </div>
 
     <p class="hint" style="margin-top:14px">
-      Settings are saved in this browser. To make them apply to every candidate, download the test pack, commit it
-      as <code>data/test.json</code> and push — the student page loads it on every device.
+      Settings are stored on the server and apply to every candidate immediately — no redeploy needed.
+      Candidates already in a test keep the paper they started with.
     </p>
   </div>
 </div>
 
-<script src="assets/config.js"></script>
 <script src="assets/admin.js"></script>
 </body>
 </html>

@@ -1,77 +1,91 @@
-# IELTS Writing — mock test (static site)
+# IELTS Writing — mock test (Vercel)
 
-A computer-delivered IELTS writing test for one or more candidates, running entirely on GitHub Pages.
-No server, no database, no build step.
+A computer-delivered IELTS writing test with an admin console. Candidates get a server-issued 60-minute
+deadline, a live word counter, autosave and a review screen; on submit the answers are turned into a PDF answer
+sheet and emailed to the evaluator. Settings are stored server-side, so a change made by the administrator applies
+to every candidate on the next login — no redeploy.
 
-- **Student page** — `index.html`: password entry, 60-minute countdown, Task 1 / Task 2 panes, live word count,
-  autosave, review screen, PDF + email on submit.
-- **Admin page** — `admin.html`: set the student password, edit both questions, upload the Task 1 chart,
-  set the evaluator's email, configure EmailJS, and export a test pack.
+- `/` — student test
+- `/admin` — administrator console
 
-Default passwords: student `ielts2026`, admin `admin123`. Change both after the first sign-in.
+Default passwords: student `ielts2026`, admin `admin123`. Change both from the admin console.
 
-## How it works
+## Architecture
 
-- The paper is read from `data/test.json` (published pack), then overridden by settings saved in the admin's
-  browser (`localStorage`).
-- The student's session (name, deadline, answers) is saved in their browser, so a refresh or an accidental tab
-  close does not lose the test. The deadline is absolute — closing the tab does not stop the clock.
-- On submit (or when the clock reaches zero) the page builds a PDF answer sheet with the IELTS assessment grid,
-  downloads it, and posts it to EmailJS, which emails it to the evaluator. If email is not configured or fails,
-  the candidate gets a download link plus a pre-filled mail draft.
-- Everything is client-side, so the password is a gate, not real security — anyone who reads the repo can see
-  the question text and the hashed password. Keep this for practice tests, not high-stakes exams.
+Static HTML/CSS/JS plus four Vercel Node functions. No framework, no build step, no dependencies.
 
-## Admin workflow
+| Path | Purpose |
+| --- | --- |
+| `GET /api/config` | public paper, title, duration, whether a password / email is set |
+| `POST /api/login` | checks the student password, creates a session with the server deadline |
+| `POST /api/submit` | validates the session, emails the PDF via EmailJS with the server private key |
+| `POST /api/admin/config` | returns the full settings for the admin console (admin password) |
+| `POST /api/admin/save` | saves settings (admin password) |
 
-1. Open `admin.html`, sign in with the admin password.
-2. Set the test title, questions, Task 1 image, student password and evaluator email.
-3. **Save settings** — applies to this browser immediately, so you can test as a student on the same machine.
-4. **Download test pack** — saves `test.json`.
-5. Put that file at `data/test.json` in the repo and push. Every candidate, on any device, then gets those
-   questions, that password and that evaluator address. Without the pack the built-in sample questions are used.
+- **Storage:** Upstash Redis (Vercel Marketplace) through its REST API; in local development it falls back to
+  `.data/config.json` and in-memory sessions.
+- **PDF:** built in the candidate's browser with jsPDF, uploaded as base64 on submit.
+- **Email:** sent from the server only. The EmailJS private key never reaches the browser, so the browser cannot
+  send mail on its own.
 
-To reset a browser to the published pack: **Reset to published pack**. To move settings between machines,
-**Import test pack**.
+## Deploy to Vercel
 
-## EmailJS setup (free tier)
+1. Push this repo, then **Add New → Project** in Vercel and import it. Framework preset: **Other**, no build
+   command, root directory `/`.
+2. **Storage → Create Database → Upstash for Redis** (free plan) and connect it to the project. Vercel injects
+   `KV_REST_API_URL` and `KV_REST_API_TOKEN`; the app picks them up on redeploy.
+3. **Settings → Environment Variables**: add
+   `EMAILJS_PRIVATE_KEY` = the private key from EmailJS → Account → API keys.
+   Optional: `EMAILJS_PUBLIC_KEY` (the public key is already the built-in default),
+   `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `STUDENT_PASSWORD`, `ADMIN_PASSWORD`.
+4. Deploy, open `https://<project>.vercel.app/admin`, sign in with `admin123`, set the student password and the
+   evaluator address, then save.
+5. Open `/` and take the test once with the student password to confirm the email arrives.
+
+Without a Redis store the student flow still works with the built-in paper, but saving settings from the admin
+console fails with a clear message.
+
+## EmailJS setup
 
 1. Create an account at <https://www.emailjs.com>, add an email service and a template.
-2. Template settings: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`,
-   **Body** = anything you like using the variables below.
-3. Add an attachment variable named `pdf_base64` to attach the PDF (EmailJS attachment feature).
-4. Copy the public key, service ID and template ID into the admin page's *Evaluation email* section.
+2. Enable server API access and copy the **private key** (Account → API keys). It is the
+   `EMAILJS_PRIVATE_KEY` variable above.
+3. Template: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`,
+   body = whatever you like using the variables below.
+4. Add an attachment variable named `pdf_base64` so the PDF answer sheet is attached.
+5. Paste the **service ID** and **template ID** into the admin console (or set them as environment variables).
 
 Template variables: `to_email`, `evaluator_name`, `candidate_name`, `candidate_number`, `test_title`,
 `submitted_at`, `task1_prompt`, `task1_answer`, `task1_words`, `task2_prompt`, `task2_answer`, `task2_words`,
 `pdf_name`, `pdf_base64`.
 
-The PDF includes candidate details, both questions and answers with word counts, and an examiner assessment
-sheet (TR/TA, CC, LR, GRA per task, bands, comments), so marking needs nothing more than the file.
+The PDF contains the candidate details, both questions and answers with word counts, and an examiner assessment
+sheet: Task Achievement / Task Response, Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy,
+band boxes, overall comments and signature — ready to mark and return.
 
-## Run locally
+## Local development
 
 ```sh
-python3 -m http.server 8000
-# http://localhost:8000
+npm run dev          # http://localhost:3000, admin at /admin
 ```
 
-`http://localhost` is a secure context, so password hashing works. Opening `index.html` straight from disk also
-works in Chrome, but a local server is closer to the real deployment.
+No install needed. Copy `.env.example` to `.env.local` and put the EmailJS private key there. Local settings are
+written to `.data/config.json` (git-ignored); sessions live in memory.
 
-## Deploy (already the target)
+## Behaviour details
 
-The site is plain static files; GitHub Pages serves it from the repository root. Push to `main` and enable
-Pages → *Deploy from a branch* → `main` / `/ (root)`. No build, no `.nojekyll` needed.
+- The deadline comes from the server. Reloading, closing the tab or sleeping the laptop does not stop the clock;
+  when it reaches zero the test submits itself.
+- Answers are saved on every keystroke in the candidate's browser, so a refresh resumes the same test.
+- Submitting twice is blocked server-side; a session stays valid for 24 hours and accepts a submission up to
+  10 minutes after the deadline as a grace period.
+- The admin can change the paper, the image, the password and the evaluator while someone is mid-test; the
+  candidate keeps the paper they started with.
 
-## Files
+## Limits
 
-```
-index.html          student test
-admin.html          admin console
-assets/config.js    built-in default paper and password hashes
-assets/exam.js      timer, editor, word count, PDF, email
-assets/admin.js     settings, test pack import/export
-assets/style.css    interface
-data/test.json      published test pack (created by the admin export)
-```
+- The password is a gate, not real security: it is checked server-side against a SHA-256 hash, but anyone with the
+  paper can still hand their login to someone else. Fine for practice tests, not for high-stakes exams.
+- One Redis store holds a single test paper — this is a single-class mock test, not a multi-tenant product.
+- EmailJS free-plan limits and attachment support apply; if the attachment variable is missing, the evaluator still
+  receives both answers in the email body.
