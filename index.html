@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IELTS Writing — Mock Test</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<!-- ---------- login ---------- -->
+<div id="login" class="screen">
+  <div class="login-card">
+    <div class="brand">IELTS<span>on computer</span></div>
+    <h1>Writing test</h1>
+    <p class="muted small" id="login-title">Loading…</p>
+    <form id="login-form" autocomplete="off">
+      <label>Full name
+        <input id="cand-name" required maxlength="60">
+      </label>
+      <label>Candidate number <span class="muted small">(optional)</span>
+        <input id="cand-no" maxlength="30">
+      </label>
+      <label>Test password
+        <input id="cand-pass" type="password" required>
+      </label>
+      <button class="btn primary" type="submit">Start test</button>
+      <p class="err" id="login-err" hidden></p>
+    </form>
+    <div class="login-foot">
+      <span class="muted">Duration: <span id="login-duration">60</span> minutes</span>
+      <a href="admin.html">Administrator</a>
+    </div>
+  </div>
+</div>
+
+<!-- ---------- exam ---------- -->
+<div id="exam" class="screen" hidden>
+  <header class="topbar">
+    <div class="brand">IELTS<span>on computer</span></div>
+    <div class="cand" id="top-cand"></div>
+    <div class="timer" id="timer">
+      <span class="tlabel">Time remaining</span>
+      <span id="clock">60:00</span>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <span id="task-label">Writing Task 1</span>
+    <span id="task-hint" class="muted"></span>
+    <button class="btn ghost" id="toggle-q" type="button">Hide question</button>
+  </div>
+
+  <main class="workspace" id="workspace">
+    <section class="pane question">
+      <div class="pane-head">Question</div>
+      <div class="pane-body" id="q-body"></div>
+    </section>
+    <section class="pane answer">
+      <div class="pane-head">Your answer</div>
+      <textarea id="answer" spellcheck="false" placeholder="Type your answer here."></textarea>
+      <div class="answer-foot">
+        <span id="wc-live">Words: 0</span>
+        <span class="muted" id="wc-rec">Minimum 150 words</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bottombar">
+    <div class="tabs">
+      <button class="tab active" type="button" data-task="1">Task 1<span class="done"></span></button>
+      <button class="tab" type="button" data-task="2">Task 2<span class="done"></span></button>
+    </div>
+    <div class="foot-right">
+      <span class="muted small" id="saved">Answers are saved automatically</span>
+      <button class="btn ghost" id="review" type="button">Review answers</button>
+      <button class="btn primary" id="submit" type="button">Submit</button>
+    </div>
+  </footer>
+</div>
+
+<!-- ---------- review dialog ---------- -->
+<dialog id="review-dialog">
+  <div class="dialog-head">
+    <h2>Review your answers</h2>
+    <button class="btn ghost" type="button" id="close-review">Close</button>
+  </div>
+  <div class="dialog-body" id="review-body"></div>
+  <div class="dialog-foot">
+    <span class="muted small" id="review-note">Check both tasks before submitting. You cannot edit after submission.</span>
+    <button class="btn ghost" type="button" id="cancel-review">Back to test</button>
+    <button class="btn primary" type="button" id="confirm-submit">Submit test</button>
+  </div>
+</dialog>
+
+<!-- ---------- done ---------- -->
+<div id="done" class="screen" hidden>
+  <div class="done-card">
+    <div class="brand dark" style="margin-bottom:16px">IELTS<span>on computer</span></div>
+    <h1>Test submitted</h1>
+    <p class="muted" id="done-meta"></p>
+    <div class="status" id="done-status"></div>
+    <div class="done-actions">
+      <button class="btn primary" id="download-pdf" type="button">Download your PDF copy</button>
+      <a class="btn ghost" id="mailto" href="#" hidden>Email the PDF manually</a>
+      <a class="btn ghost" href="index.html">Return to start</a>
+    </div>
+  </div>
+</div>
+
+<script src="assets/config.js"></script>
+<script src="assets/exam.js"></script>
+</body>
+</html>
