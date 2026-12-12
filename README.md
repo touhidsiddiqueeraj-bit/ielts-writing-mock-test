@@ -35,7 +35,9 @@ Static HTML/CSS/JS plus four Vercel Node functions. No framework, no build step,
 2. **Storage → Create Database → Upstash for Redis** (free plan) and connect it to the project. Vercel injects
    `KV_REST_API_URL` and `KV_REST_API_TOKEN`; the app picks them up on redeploy.
 3. **Settings → Environment Variables**: add
-   `EMAILJS_PRIVATE_KEY` = the private key from EmailJS → Account → API keys.
+   `EMAILJS_PRIVATE_KEY` = the private key from EmailJS → Account → API keys. Alternatively, paste the key
+   into the admin console (*Evaluation email → EmailJS private key*) — it is stored server-side and never
+   exposed to candidates.
    Optional: `EMAILJS_PUBLIC_KEY` (the public key is already the built-in default),
    `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `STUDENT_PASSWORD`, `ADMIN_PASSWORD`.
 4. Deploy, open `https://<project>.vercel.app/admin`, sign in with `admin123`, set the student password and the
@@ -50,7 +52,7 @@ new deployment — push any commit (or hit Redeploy in Vercel) to rebuild.
 
 1. Create an account at <https://www.emailjs.com>, add an email service and a template.
 2. Account → Security: enable **hybrid API access** (this is what lets the server send with the private key).
-   Copy the **private key** from Account → API keys into `EMAILJS_PRIVATE_KEY`.
+   Copy the **private key** from Account → API keys into the admin console (or `EMAILJS_PRIVATE_KEY`).
 3. Template: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`,
    body = whatever you like using the variables below.
 4. Add an attachment variable named `pdf_base64` so the PDF answer sheet is attached.

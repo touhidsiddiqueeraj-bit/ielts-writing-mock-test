@@ -106,10 +106,13 @@
           <input id="f-ejs-template" type="text" placeholder="template_xxx">
         </div>
       </div>
+      <div class="field">
+        <label for="f-ejs-private">EmailJS private key</label>
+        <input id="f-ejs-private" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current key">
+        <div class="hint" id="private-key-state"></div>
+      </div>
       <p class="hint" style="margin:0">
-        The EmailJS public and private keys live in the server environment
-        (<code>EMAILJS_PUBLIC_KEY</code>, <code>EMAILJS_PRIVATE_KEY</code>) and never reach the browser.
-        Template variables: <code>to_email</code>, <code>candidate_name</code>, <code>candidate_number</code>,
+        The private key is stored on the server and never sent to candidates. Template variables: <code>to_email</code>, <code>candidate_name</code>, <code>candidate_number</code>,
         <code>test_title</code>, <code>submitted_at</code>, <code>task1_prompt</code>, <code>task1_answer</code>,
         <code>task1_words</code>, <code>task2_prompt</code>, <code>task2_answer</code>, <code>task2_words</code>,
         <code>pdf_name</code>, <code>pdf_base64</code>. Add an attachment variable named

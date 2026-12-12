@@ -91,6 +91,10 @@
     $('f-evaluator-name').value = cfg.evaluatorName || '';
     $('f-ejs-service').value = cfg.emailServiceId || '';
     $('f-ejs-template').value = cfg.emailTemplateId || '';
+    $('f-ejs-private').value = '';
+    $('private-key-state').textContent = cfg.privateKeySet
+      ? 'A private key is set. Leave the field blank to keep it.'
+      : 'No private key set yet — paste the key from EmailJS → Account → API keys.';
     $('admin-state').textContent = cfg.storage === 'none' ? 'No database' : 'Loaded from server';
     $('storage-warning').hidden = cfg.storage !== 'none';
     $('storage-warning').textContent = cfg.storage === 'none'
@@ -166,6 +170,7 @@
         emailTemplateId: $('f-ejs-template').value
       };
       if (image !== null) patch.task1Image = image;
+      if ($('f-ejs-private').value) patch.emailPrivateKey = $('f-ejs-private').value;
       if ($('f-student-pass').value) patch.studentPassword = $('f-student-pass').value;
       if ($('f-admin-pass').value) patch.adminPassword = $('f-admin-pass').value;
 
@@ -177,6 +182,7 @@
       image = null;
       $('f-student-pass').value = '';
       $('f-admin-pass').value = '';
+      $('f-ejs-private').value = '';
       showPanel(next);
       $('admin-state').textContent = 'Saved';
       message('Settings saved — candidates see them on their next login.');

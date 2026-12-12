@@ -95,6 +95,7 @@ export async function saveConfig(patch) {
   if (patch.evaluatorName !== undefined) next.evaluatorName = text(patch.evaluatorName, 100);
   if (patch.emailServiceId !== undefined) next.emailServiceId = text(patch.emailServiceId, 100);
   if (patch.emailTemplateId !== undefined) next.emailTemplateId = text(patch.emailTemplateId, 100);
+  if (patch.emailPrivateKey) next.emailPrivateKey = text(patch.emailPrivateKey, 200);
   if (patch.task1Image !== undefined) {
     const image = String(patch.task1Image || '');
     if (image && (!image.startsWith('data:image/') || image.length > 500000)) {
@@ -150,11 +151,14 @@ export function publicConfig(config) {
   };
 }
 
+const effectivePrivateKey = (config) => config.emailPrivateKey || PRIVATE_KEY;
+
 export function adminConfig(config) {
-  const { studentPasswordHash, adminPasswordHash, ...rest } = config;
+  const { studentPasswordHash, adminPasswordHash, emailPrivateKey, ...rest } = config;
   const status = emailStatus(config);
   return {
     ...rest,
+    privateKeySet: Boolean(effectivePrivateKey(config)),
     passwordSet: Boolean(studentPasswordHash),
     emailReady: status.ready,
     emailMissing: status.missing,
@@ -175,7 +179,7 @@ export function readBody(req) {
 // ---------- email ----------
 export function emailStatus(config) {
   const missing = [];
-  if (!PRIVATE_KEY) missing.push('EMAILJS_PRIVATE_KEY in the server environment');
+  if (!effectivePrivateKey(config)) missing.push('EmailJS private key');
   if (!PUBLIC_KEY) missing.push('the EmailJS public key');
   if (!config.emailServiceId) missing.push('EmailJS service ID');
   if (!config.emailTemplateId) missing.push('EmailJS template ID');
@@ -205,7 +209,7 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
         service_id: config.emailServiceId,
         template_id: config.emailTemplateId,
         user_id: PUBLIC_KEY,
-        accessToken: PRIVATE_KEY,
+        accessToken: effectivePrivateKey(config),
         template_params: {
           to_email: config.evaluatorEmail,
           evaluator_name: config.evaluatorName || '',
