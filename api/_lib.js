@@ -153,7 +153,13 @@ export function publicConfig(config) {
 export function adminConfig(config) {
   const { studentPasswordHash, adminPasswordHash, ...rest } = config;
   const status = emailStatus(config);
-  return { ...rest, passwordSet: Boolean(studentPasswordHash), emailReady: status.ready, emailMissing: status.missing };
+  return {
+    ...rest,
+    passwordSet: Boolean(studentPasswordHash),
+    emailReady: status.ready,
+    emailMissing: status.missing,
+    storage: useKv ? 'redis' : process.env.VERCEL ? 'none' : 'file'
+  };
 }
 
 export function isAdmin(password, config) {

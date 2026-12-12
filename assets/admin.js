@@ -91,7 +91,11 @@
     $('f-evaluator-name').value = cfg.evaluatorName || '';
     $('f-ejs-service').value = cfg.emailServiceId || '';
     $('f-ejs-template').value = cfg.emailTemplateId || '';
-    $('admin-state').textContent = 'Loaded from server';
+    $('admin-state').textContent = cfg.storage === 'none' ? 'No database' : 'Loaded from server';
+    $('storage-warning').hidden = cfg.storage !== 'none';
+    $('storage-warning').textContent = cfg.storage === 'none'
+      ? 'No database is connected. Saving will fail: open Vercel → Storage → Create → Upstash for Redis and connect it to this project, then redeploy.'
+      : '';
     refreshStates();
     setPreview(cfg.task1Image || '');
   }
