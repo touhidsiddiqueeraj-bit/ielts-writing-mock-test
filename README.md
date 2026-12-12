@@ -43,7 +43,8 @@ Static HTML/CSS/JS plus four Vercel Node functions. No framework, no build step,
 5. Open `/` and take the test once with the student password to confirm the email arrives.
 
 Without a Redis store the student flow still works with the built-in paper, but saving settings from the admin
-console fails with a clear message.
+console fails with a clear message. Connecting a store or changing environment variables only takes effect on a
+new deployment — push any commit (or hit Redeploy in Vercel) to rebuild.
 
 ## EmailJS setup
 
