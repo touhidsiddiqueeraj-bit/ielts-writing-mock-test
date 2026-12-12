@@ -58,6 +58,10 @@ http.createServer(async (req, res) => {
       headers: {},
       setHeader(key, value) { this.headers[key] = value; },
       status(code) { this.statusCode = code; return this; },
+      end(data) {
+        res.writeHead(this.statusCode, this.headers);
+        res.end(data);
+      },
       json(data) {
         res.writeHead(this.statusCode, { 'Content-Type': 'application/json; charset=utf-8', ...this.headers });
         res.end(JSON.stringify(data));

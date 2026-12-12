@@ -18,7 +18,8 @@ Static HTML/CSS/JS plus four Vercel Node functions. No framework, no build step,
 | --- | --- |
 | `GET /api/config` | public paper, title, duration, whether a password / email is set |
 | `POST /api/login` | checks the student password, creates a session with the server deadline |
-| `POST /api/submit` | validates the session, emails the PDF via EmailJS with the server private key |
+| `POST /api/submit` | validates the session, stores the PDF, emails the evaluator a link via EmailJS |
+| `GET /api/file?id=` | returns a stored answer-sheet PDF |
 | `POST /api/admin/config` | returns the full settings for the admin console (admin password) |
 | `POST /api/admin/save` | saves settings (admin password) |
 
@@ -27,6 +28,8 @@ Static HTML/CSS/JS plus four Vercel Node functions. No framework, no build step,
 - **PDF:** built in the candidate's browser with jsPDF, uploaded as base64 on submit.
 - **Email:** sent from the server only. The EmailJS private key never reaches the browser, so the browser cannot
   send mail on its own.
+- **Answer sheet link:** the submitted PDF is kept in Redis (or `.data/sheets/` in dev) for 30 days and served at
+  `/api/file?id=<random 128-bit id>`. The link is the only credential, so treat the email as confidential.
 
 ## Deploy to Vercel
 
@@ -55,13 +58,15 @@ new deployment — push any commit (or hit Redeploy in Vercel) to rebuild.
    Copy the **private key** from Account → API keys into the admin console (or `EMAILJS_PRIVATE_KEY`).
 3. Template: **To email** = `{{to_email}}`, **Subject** = `IELTS Writing submission — {{candidate_name}}`,
    body = whatever you like using the variables below.
-4. Add an attachment variable named `pdf_base64` so the PDF answer sheet is attached.
+4. Attachments are a paid EmailJS feature, so the PDF is not attached. The server stores each answer sheet for 30
+   days and passes a private link as `{{pdf_url}}`; add `<a href="{{pdf_url}}">Open the writing script (PDF)</a>`
+   to the body. Anyone with the link can open the PDF.
 5. Paste the **template ID** into the admin console. The service ID defaults to `ielts`; change it there or with
    `EMAILJS_SERVICE_ID` if yours differs.
 
 Template variables: `to_email`, `evaluator_name`, `candidate_name`, `candidate_number`, `test_title`,
 `submitted_at`, `task1_prompt`, `task1_answer`, `task1_words`, `task2_prompt`, `task2_answer`, `task2_words`,
-`pdf_name`, `pdf_base64`.
+`pdf_name`, `pdf_url`.
 
 The PDF contains the candidate details, both questions and answers with word counts, and an examiner assessment
 sheet: Task Achievement / Task Response, Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy,

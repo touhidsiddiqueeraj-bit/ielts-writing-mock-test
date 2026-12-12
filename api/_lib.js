@@ -136,6 +136,33 @@ export async function updateSession(id, session) {
   else memorySessions.set(id, session);
 }
 
+// ---------- answer sheets ----------
+/* The emailed link is the only way in, so the id is the capability: 128 random bits. */
+export async function saveAnswerSheet(base64, name) {
+  const id = crypto.randomBytes(16).toString('hex');
+  const doc = JSON.stringify({ name, data: base64 });
+  if (useKv) {
+    await kv(['SET', `sheet:${id}`, doc, 'EX', 60 * 60 * 24 * 30]);
+  } else {
+    fs.mkdirSync(path.join(LOCAL_DIR, 'sheets'), { recursive: true });
+    fs.writeFileSync(path.join(LOCAL_DIR, 'sheets', `${id}.json`), doc);
+  }
+  return id;
+}
+
+export async function readAnswerSheet(id) {
+  if (!/^[a-f0-9]{32}$/.test(String(id || ''))) return null;
+  if (useKv) {
+    const raw = await kv(['GET', `sheet:${id}`]);
+    return raw ? JSON.parse(raw) : null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(path.join(LOCAL_DIR, 'sheets', `${id}.json`), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 // ---------- views ----------
 export function publicConfig(config) {
   return {
@@ -224,7 +251,7 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
           task1_words: words(answers[1]),
           task2_words: words(answers[2]),
           pdf_name: pdf.name,
-          pdf_base64: pdf.base64
+          pdf_url: pdf.url || ''
         }
       })
     });
