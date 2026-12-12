@@ -251,6 +251,30 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
 .status.bad { border-color: var(--red); background: #fdf4f3; }
 .status.good { border-color: #1a7f37; background: #f2faf5; }
 .done-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.done-mark {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: #e8f5ec;
+  color: #1a7f37;
+  font-size: 34px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+.done-lead { font-size: 17px; margin: 0 0 4px; }
+.done-fallback {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e8eaee;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.done-fallback p { margin: 0; flex: 1; min-width: 220px; }
 
 /* ---------- admin ---------- */
 #admin { overflow: auto; background: var(--bg); }

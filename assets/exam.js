@@ -360,19 +360,21 @@
     flushAnswer();
     lockUI(auto ? 'Submitting…' : null);
 
-    const statusEl = $('done-status');
-    $('done-meta').textContent = `${ses.name}${ses.number ? ' · ' + ses.number : ''} · ${ses.taskTitle} · ${new Date().toLocaleString()}`;
+    const note = $('done-note');
+    $('done-name').textContent = ses.name;
+    $('done-mark').textContent = '✓';
+    $('done-fallback').hidden = true;
+    $('done-actions').hidden = false;
+    note.textContent = auto ? 'Time is up — submitting your answers…' : 'Submitting your answers…';
     hideScreens();
     $('done').hidden = false;
-    statusEl.className = 'status';
-    statusEl.textContent = auto ? 'Time is up. Preparing your answers…' : 'Preparing your answers…';
 
     let pdf;
     try {
       pdf = await buildPdf();
     } catch (err) {
-      statusEl.className = 'status bad';
-      statusEl.textContent = `Your answers could not be turned into a PDF (${err.message}).`;
+      $('done-mark').textContent = '!';
+      note.textContent = 'Your answers could not be prepared for submission. Please tell the exam supervisor.';
       submitting = false;
       window.removeEventListener('beforeunload', warnLeave);
       return;
@@ -380,7 +382,6 @@
     lastPdf = pdf;
     $('download-pdf').onclick = downloadPdf;
 
-    statusEl.textContent = 'Sending your answers for evaluation…';
     let result;
     try {
       result = await api('/api/submit', {
@@ -390,25 +391,18 @@
         pdfName: pdf.name
       });
     } catch (err) {
-      result = { emailed: false, reason: err.message, evaluator: '' };
+      result = { emailed: false };
     }
-
-    const evaluator = result.evaluator || 'the address set by the administrator';
 
     if (result.emailed) {
-      statusEl.className = 'status good';
-      statusEl.textContent = `Your test has been emailed to ${evaluator} for evaluation. Keep the PDF copy below.`;
+      note.textContent = auto
+        ? 'Time was up, so your answers were submitted automatically. Well done.'
+        : 'Your answers have been submitted. Well done — you can close this window.';
     } else {
-      statusEl.className = 'status bad';
-      statusEl.textContent = `The email could not be sent (${String(result.reason).replace(/\.$/, '')}). Download the PDF and send it to your evaluator yourself.`;
-    }
-
-    if (evaluator && evaluator.includes('@')) {
-      const mail = $('mailto');
-      mail.hidden = false;
-      mail.href = `mailto:${encodeURIComponent(evaluator)}?subject=${encodeURIComponent(
-        `IELTS Writing submission — ${ses.name}`
-      )}&body=${encodeURIComponent(`Candidate: ${ses.name}\nNumber: ${ses.number || ses.studentId}\nTest: ${ses.taskTitle}\n\nPlease find my writing test PDF attached.`)}`;
+      // Keep quiet about how submissions travel; only surface this when something went wrong.
+      $('done-mark').textContent = '!';
+      note.textContent = 'We could not confirm that your answers reached the exam supervisor.';
+      $('done-fallback').hidden = false;
     }
 
     localStorage.removeItem(SESSION_KEY);
@@ -538,70 +532,122 @@
     // examiner assessment sheet
     newPage();
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(15);
     doc.setTextColor(30);
-    doc.text('Examiner assessment', M, 24);
+    doc.text('Examiner assessment', M, 22);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(110);
-    doc.text('Mock test — this is not an official IELTS result.', M, 30);
+    doc.text(`Candidate: ${ses.name} · ${ses.studentId || '—'} · ${ses.batchName || '—'}`, M, 28);
+    doc.text('Mock test — this is not an official IELTS result. Circle one band for each criterion.', M, 33);
+
+    const colC = 62;
+    const colB = 52;
+    const colR = W - colC - colB;
+    const tasks = [
+      { label: 'Task 1', weight: 'one third of the writing band',
+        criteria: ['Task Achievement', 'Coherence and Cohesion', 'Lexical Resource', 'Grammatical Range and Accuracy'] },
+      { label: 'Task 2', weight: 'two thirds of the writing band',
+        criteria: ['Task Response', 'Coherence and Cohesion', 'Lexical Resource', 'Grammatical Range and Accuracy'] }
+    ];
+
     y = 40;
+    for (const task of tasks) {
+      room(58);
+      doc.setFillColor(31, 35, 40);
+      doc.rect(M, y, W, 8, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.text(`${task.label} assessment`, M + 3, y + 5.6);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.text(task.weight, M + W - 3, y + 5.6, { align: 'right' });
+      y += 8;
 
-    const colW = [64, 20, W - 84];
-    const row = (cells, h = 13) => {
-      room(h);
-      let x = M;
-      cells.forEach((cell, i) => {
-        doc.rect(x, y, colW[i], h);
-        doc.setFontSize(9);
-        doc.setTextColor(30);
-        doc.text(doc.splitTextToSize(String(cell ?? ''), colW[i] - 4).slice(0, 2), x + 2, y + 5.5);
-        x += colW[i];
-      });
-      y += h;
-    };
-
-    doc.setFont('helvetica', 'bold');
-    row(['Criterion', 'Band', 'Examiner comments'], 8);
-    doc.setFont('helvetica', 'normal');
-    for (const c of ['Task Achievement', 'Coherence and Cohesion', 'Lexical Resource', 'Grammatical Range and Accuracy']) {
-      row([`Task 1 — ${c}`, '', '']);
-    }
-    for (const c of ['Task Response', 'Coherence and Cohesion', 'Lexical Resource', 'Grammatical Range and Accuracy']) {
-      row([`Task 2 — ${c}`, '', '']);
-    }
-
-    y += 10;
-    room(30);
-    const bands = [['Task 1 band', 30], ['Task 2 band', 30], ['Overall band', 34]];
-    let x = M;
-    for (const [label, w] of bands) {
-      doc.setFontSize(8.5);
       doc.setTextColor(90);
-      doc.text(label, x, y);
-      doc.rect(x, y + 1.5, w, 9);
-      x += w + 8;
+      doc.setFontSize(7.5);
+      doc.text('Criterion', M + 2, y + 3.6);
+      doc.text('Band — circle one', M + colC + 2, y + 3.6);
+      doc.text('Examiner comment', M + colC + colB + 2, y + 3.6);
+      y += 4.5;
+
+      for (const criterion of task.criteria) {
+        room(11);
+        doc.setDrawColor(170);
+        doc.rect(M, y, colC, 10);
+        doc.rect(M + colC, y, colB, 10);
+        doc.rect(M + colC + colB, y, colR, 10);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(30);
+        doc.text(doc.splitTextToSize(criterion, colC - 5)[0], M + 2, y + 6.4);
+        doc.setFontSize(8);
+        for (let b = 0; b < 6; b++) {
+          doc.text(String(4 + b), M + colC + 6 + b * 7.4, y + 6.4);
+        }
+        y += 10;
+      }
+      y += 5;
     }
-    y += 18;
 
-    room(60);
-    doc.setFontSize(9);
+    // task and overall bands
+    room(20);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
     doc.setTextColor(90);
-    doc.text('Overall comments', M, y);
-    y += 2;
-    doc.rect(M, y, W, 45);
-    y += 55;
+    const bandBoxes = [['Task 1 band', 28], ['Task 2 band', 28], ['Overall band', 32]];
+    let x = M;
+    for (const [label, w] of bandBoxes) {
+      doc.text(label, x, y);
+      doc.setDrawColor(90);
+      doc.rect(x, y + 1.5, w, 9);
+      x += w + 14;
+    }
+    y += 20;
 
+    // evaluation box
+    room(60);
+    doc.setTextColor(30);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text('Evaluation', M, y);
+    y += 3;
+    const evH = 56;
+    doc.setDrawColor(170);
+    doc.rect(M, y, W, evH);
+    const sections = ['Strengths', 'Areas to improve', 'Next steps'];
+    const third = W / 3;
+    for (let i = 0; i < sections.length; i++) {
+      const sx = M + i * third;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(90);
+      doc.text(sections[i], sx + 3, y + 6);
+      doc.setDrawColor(225);
+      for (let line = 1; line <= 5; line++) {
+        const ly = y + 6 + line * 9;
+        if (ly < y + evH - 2) doc.line(sx + 3, ly, sx + third - 3, ly);
+      }
+      if (i) {
+        doc.setDrawColor(170);
+        doc.line(sx, y, sx, y + evH);
+      }
+    }
+    y += evH + 9;
+
+    // signature
+    doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(90);
     doc.text('Examiner', M, y);
-    doc.line(M + 18, y + 1, M + 80, y + 1);
+    doc.line(M + 18, y + 1, M + 82, y + 1);
     doc.text('Date', M + 100, y);
     doc.line(M + 113, y + 1, M + 175, y + 1);
-    y += 14;
+    y += 12;
     doc.setTextColor(150);
     doc.setFontSize(8);
-    doc.text('Marked with the IELTS Writing assessment criteria: TR/TA, CC, LR and GRA. Task 2 carries twice the weight of Task 1.', M, y);
+    doc.text('Bands follow the public IELTS Writing descriptors; Task 2 carries twice the weight of Task 1.', M, y);
 
     const pages = doc.getNumberOfPages();
     for (let p = 1; p <= pages; p++) {

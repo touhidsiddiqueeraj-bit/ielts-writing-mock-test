@@ -14,6 +14,9 @@ Everything is stored server-side, so an admin change applies on the next sign-in
 - **Batches** — each batch has a name, an opening time, a closing time, a duration and its own Task 1 / Task 2
   questions. A student can only sign in while their batch window is open; the countdown is shown before it opens.
 - **Question bank** — any number of saved Task 1 questions (with an optional chart image) and Task 2 questions.
+  It ships with real Cambridge prompts: coffee and tea habits (15/1), UK telephone calls (9/2), further education
+  (official sample) and Fairtrade sales (10/2), plus five classic Task 2 essays. Chart images are regenerated from
+  `tools/make-charts.py`.
 - **Students** — ID, name, candidate number, batch and password. Passwords are hashed on the server and cannot be
   read back; an admin can set a new one at any time.
 - **Evaluation email** — evaluator address, EmailJS service / template IDs and the private key.
@@ -79,8 +82,8 @@ Variables: `to_email`, `evaluator_name`, `candidate_name`, `candidate_number`, `
 `pdf_name`, `pdf_url`.
 
 The PDF contains the candidate details, both questions and answers with word counts, and an examiner assessment
-sheet: Task Achievement / Task Response, Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy,
-band boxes, comments and signature.
+page: per task, a criteria table (TA/TR, CC, LR, GRA) with bands 4–9 to circle and a comment box, task and overall
+band boxes, and a three-column evaluation box (strengths, areas to improve, next steps) with signature and date.
 
 ## The intro video
 

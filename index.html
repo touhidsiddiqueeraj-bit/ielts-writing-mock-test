@@ -116,14 +116,16 @@
 <!-- ---------- done ---------- -->
 <div id="done" class="screen" hidden>
   <div class="done-card">
-    <div class="brand dark" style="margin-bottom:16px">IELTS<span>on computer</span></div>
-    <h1>Test submitted</h1>
-    <p class="muted" id="done-meta"></p>
-    <div class="status" id="done-status"></div>
-    <div class="done-actions">
-      <button class="btn primary" id="download-pdf" type="button">Download your PDF copy</button>
-      <a class="btn ghost" id="mailto" href="#" hidden>Email the PDF manually</a>
-      <a class="btn ghost" href="index.html">Return to start</a>
+    <div class="done-mark" id="done-mark" aria-hidden="true">✓</div>
+    <h1>Exam completed</h1>
+    <p class="done-lead">Congratulations, <span id="done-name"></span>.</p>
+    <p class="muted" id="done-note">Submitting your answers…</p>
+    <div class="done-actions" id="done-actions">
+      <a class="btn primary" href="index.html">Finish</a>
+    </div>
+    <div class="done-fallback" id="done-fallback" hidden>
+      <p class="muted small">If your answers did not reach the exam supervisor, save this copy and hand it in.</p>
+      <button class="btn ghost" id="download-pdf" type="button">Save a copy of my answers</button>
     </div>
   </div>
 </div>
