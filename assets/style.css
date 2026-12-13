@@ -283,6 +283,31 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
 .admin-top .brand { font-size: 17px; }
 .admin-top .spacer { flex: 1; }
 .admin-top .muted { color: #b9c0c8; font-size: 12px; }
+.admin-tabs {
+  display: flex;
+  gap: 2px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  padding: 0 12px;
+  overflow-x: auto;
+}
+.admin-tabs button {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 13px 10px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-tabs button:hover { color: var(--ink); }
+.admin-tabs button.active { color: var(--ink); border-bottom-color: var(--blue); }
+.admin-panel > .card:first-child { border-top: 1px solid var(--line); }
 .card { background: #fff; border: 1px solid var(--line); border-top: 0; padding: 22px 24px; }
 .card + .card { border-top: 1px solid var(--line); }
 .card h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .07em; margin: 0 0 16px; color: var(--muted); }
@@ -301,7 +326,7 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
 .field input:focus, .field textarea:focus { outline: 2px solid rgba(11, 86, 164, .25); border-color: var(--blue); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 18px 24px; background: #fff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 4px 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 18px 24px; background: #fff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 4px 4px; position: sticky; bottom: 0; z-index: 4; box-shadow: 0 -8px 16px rgba(16, 24, 40, .06); }
 #admin-msg { margin-left: auto; font-size: 13px; color: #1a7f37; }
 #admin-msg.bad { color: var(--red); }
 .thumb { max-width: 220px; border: 1px solid var(--line); border-radius: 3px; margin-top: 8px; display: block; }
@@ -368,4 +393,9 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
   .topbar .cand { display: none; }
   .timer .tlabel { display: none; }
   .bottombar { flex-wrap: wrap; }
+  .admin-top { flex-wrap: wrap; gap: 10px; }
+  .admin-tabs { padding: 0 6px; }
+  .card { padding: 18px 16px; }
+  .actions { padding: 14px 16px; }
+  #admin-msg { margin-left: 0; }
 }

@@ -24,38 +24,45 @@ Everything is stored server-side, so an admin change applies on the next sign-in
 
 ## Architecture
 
-Static HTML/CSS/JS plus Vercel Node functions. No framework, no build step, no runtime dependencies.
+Static HTML/CSS/JS plus one serverless function that serves every API route. No framework, no build step, no
+runtime dependencies. The same code runs on Netlify (primary) and Vercel.
 
 | Path | Purpose |
 | --- | --- |
 | `GET /api/config` | title and whether any batch window is open |
 | `POST /api/login` | student ID + password → session, batch paper, or the window times |
+| `POST /api/session` | re-checks a saved session on page load against the batch window |
 | `POST /api/start` | called after the intro video; issues the real deadline (capped by the batch close time) |
 | `POST /api/submit` | validates the session, stores the PDF, emails the evaluator a link |
 | `GET /api/file?id=` | returns a stored answer-sheet PDF |
 | `POST /api/admin/config` | full settings for the console (admin password) |
 | `POST /api/admin/save` | saves settings (admin password) |
 
-- **Storage:** Upstash Redis (Vercel Marketplace) via its REST API. In local development it falls back to
-  `.data/config.json`, `.data/sheets/` and in-memory sessions.
+- **Storage:** Upstash Redis via its REST API, so the store is independent of the host. In local development it
+  falls back to `.data/config.json`, `.data/sheets/` and in-memory sessions.
 - **PDF:** built in the candidate's browser with jsPDF and posted as base64.
 - **Email:** sent from the server only. EmailJS attachments are a paid feature, so the server keeps the PDF for
   30 days and passes `{{pdf_url}}` instead.
 
-## Deploy to Vercel
+## Deploy to Netlify
 
-1. Push this repo, then **Add New → Project** in Vercel and import it. Framework preset: **Other**, no build
-   command, root directory `/`.
-2. **Storage → Create Database → Upstash for Redis** (free plan) and connect it to the project. Vercel injects
-   `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
-3. Optional environment variables: `EMAILJS_PRIVATE_KEY`, `EMAILJS_PUBLIC_KEY` (public key has a built-in default),
-   `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `ADMIN_PASSWORD`. All except the admin password can also be set in
-   the console.
-4. Deploy, open `/admin`, sign in, add a batch and your students, then set the evaluator address and save.
-5. Open `/` and take the test once as a student to confirm the email and its PDF link.
+`netlify.toml` already sets the publish directory (`.`) and the functions directory (`netlify/functions`); the
+single function in there routes every `/api/*` call to the handlers in `api/`.
 
-Connecting a store or changing environment variables only takes effect on a new deployment — push any commit or
-hit **Redeploy**.
+1. Push this repo, then **Add new site → Import an existing project** in Netlify and pick the GitHub repo.
+2. Leave the build command empty. Publish directory and functions directory come from `netlify.toml`.
+3. **Site configuration → Environment variables**: add `KV_REST_API_URL` and `KV_REST_API_TOKEN` with the values
+   from the existing Upstash database (Vercel → Storage → your store, or the Upstash console). The names
+   `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` also work.
+4. Optional: `EMAILJS_PRIVATE_KEY`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`,
+   `ADMIN_PASSWORD`. Everything except the private/public key can also live in the admin console, and the saved
+   settings are in Redis — so a new host keeps your batches, questions, students and email settings.
+5. Deploy, open `/admin`, sign in and check the evaluator address. Netlify rewrites `/admin` to `admin.html`.
+
+### Vercel (still supported)
+
+`api/` keeps the Vercel handler signature, so the old project keeps working: import the repo, connect
+**Upstash for Redis**, deploy. Both hosts can point at the same Redis database.
 
 ## EmailJS setup
 

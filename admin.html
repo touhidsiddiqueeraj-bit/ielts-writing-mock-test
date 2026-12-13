@@ -38,105 +38,127 @@
 
     <div class="storage-warning" id="storage-warning" hidden></div>
 
-    <div class="card">
-      <h2>Batches &amp; portal windows</h2>
-      <p class="hint" style="margin:-8px 0 14px">
-        A batch is a group of students with its own opening time, closing time, duration and paper.
-        Leave a time empty for “no limit”.
-      </p>
-      <div style="overflow-x:auto">
-        <table class="admin-table">
-          <thead>
-            <tr><th>Batch</th><th>Opens</th><th>Closes</th><th>Minutes</th><th>Task 1</th><th>Task 2</th><th></th></tr>
-          </thead>
-          <tbody id="batches-body"></tbody>
-        </table>
-      </div>
-      <button class="btn ghost" id="add-batch" type="button">Add batch</button>
-    </div>
+    <nav class="admin-tabs" id="admin-tabs" aria-label="Sections">
+      <button type="button" data-panel="questions">Questions</button>
+      <button type="button" data-panel="batches">Batches &amp; portal</button>
+      <button type="button" data-panel="students">Students</button>
+      <button type="button" data-panel="settings">Settings</button>
+    </nav>
 
-    <div class="card">
-      <h2>Question bank</h2>
-      <div class="bank-grid">
-        <div>
-          <h3>Writing Task 1</h3>
-          <div id="bank-task1"></div>
-          <button class="btn ghost" id="add-task1" type="button">Add Task 1 question</button>
-        </div>
-        <div>
-          <h3>Writing Task 2</h3>
-          <div id="bank-task2"></div>
-          <button class="btn ghost" id="add-task2" type="button">Add Task 2 question</button>
+    <!-- ---------- questions ---------- -->
+    <section class="admin-panel" data-panel="questions">
+      <div class="card">
+        <h2>Question bank</h2>
+        <p class="hint" style="margin:-8px 0 16px">
+          Every saved question can be given to any batch. Task 1 questions can carry a chart image.
+        </p>
+        <div class="bank-grid">
+          <div>
+            <h3>Writing Task 1</h3>
+            <div id="bank-task1"></div>
+            <button class="btn ghost" id="add-task1" type="button">Add Task 1 question</button>
+          </div>
+          <div>
+            <h3>Writing Task 2</h3>
+            <div id="bank-task2"></div>
+            <button class="btn ghost" id="add-task2" type="button">Add Task 2 question</button>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Students</h2>
-      <div style="overflow-x:auto">
-        <table class="admin-table">
-          <thead>
-            <tr><th>Student ID</th><th>Name</th><th>Candidate no.</th><th>Batch</th><th>New password</th><th></th></tr>
-          </thead>
-          <tbody id="students-body"></tbody>
-        </table>
+    <!-- ---------- batches ---------- -->
+    <section class="admin-panel" data-panel="batches" hidden>
+      <div class="card">
+        <h2>Batches &amp; portal windows</h2>
+        <p class="hint" style="margin:-8px 0 14px">
+          A batch is a group of students with its own opening time, closing time, duration and paper.
+          Leave a time empty for “no limit”.
+        </p>
+        <div style="overflow-x:auto">
+          <table class="admin-table">
+            <thead>
+              <tr><th>Batch</th><th>Opens</th><th>Closes</th><th>Minutes</th><th>Task 1</th><th>Task 2</th><th></th></tr>
+            </thead>
+            <tbody id="batches-body"></tbody>
+          </table>
+        </div>
+        <button class="btn ghost" id="add-batch" type="button">Add batch</button>
       </div>
-      <button class="btn ghost" id="add-student" type="button">Add student</button>
-      <div class="hint">Passwords are hashed on the server and cannot be read back. Leave blank to keep the current one; a new student needs a password.</div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Test</h2>
-      <div class="field">
-        <label for="f-title">Test title</label>
-        <input id="f-title" maxlength="90">
+    <!-- ---------- students ---------- -->
+    <section class="admin-panel" data-panel="students" hidden>
+      <div class="card">
+        <h2>Students</h2>
+        <div style="overflow-x:auto">
+          <table class="admin-table">
+            <thead>
+              <tr><th>Student ID</th><th>Name</th><th>Candidate no.</th><th>Batch</th><th>New password</th><th></th></tr>
+            </thead>
+            <tbody id="students-body"></tbody>
+          </table>
+        </div>
+        <button class="btn ghost" id="add-student" type="button">Add student</button>
+        <div class="hint">Passwords are hashed on the server and cannot be read back. Leave blank to keep the current one; a new student needs a password.</div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Administrator password</h2>
-      <div class="field">
-        <label for="f-admin-pass">New admin password</label>
-        <input id="f-admin-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current password">
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Evaluation email</h2>
-      <div class="grid2">
+    <!-- ---------- settings ---------- -->
+    <section class="admin-panel" data-panel="settings" hidden>
+      <div class="card">
+        <h2>Test</h2>
         <div class="field">
-          <label for="f-evaluator">Evaluator email</label>
-          <input id="f-evaluator" type="email" placeholder="examiner@example.com">
-        </div>
-        <div class="field">
-          <label for="f-evaluator-name">Evaluator name</label>
-          <input id="f-evaluator-name" type="text" placeholder="Optional">
+          <label for="f-title">Test title</label>
+          <input id="f-title" maxlength="90">
         </div>
       </div>
-      <div class="grid2">
+
+      <div class="card">
+        <h2>Administrator password</h2>
         <div class="field">
-          <label for="f-ejs-service">EmailJS service ID</label>
-          <input id="f-ejs-service" type="text" placeholder="service_xxx">
-        </div>
-        <div class="field">
-          <label for="f-ejs-template">EmailJS template ID</label>
-          <input id="f-ejs-template" type="text" placeholder="template_xxx">
+          <label for="f-admin-pass">New admin password</label>
+          <input id="f-admin-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current password">
         </div>
       </div>
-      <div class="field">
-        <label for="f-ejs-private">EmailJS private key</label>
-        <input id="f-ejs-private" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current key">
-        <div class="hint" id="private-key-state"></div>
+
+      <div class="card">
+        <h2>Evaluation email</h2>
+        <div class="grid2">
+          <div class="field">
+            <label for="f-evaluator">Evaluator email</label>
+            <input id="f-evaluator" type="email" placeholder="examiner@example.com">
+          </div>
+          <div class="field">
+            <label for="f-evaluator-name">Evaluator name</label>
+            <input id="f-evaluator-name" type="text" placeholder="Optional">
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="f-ejs-service">EmailJS service ID</label>
+            <input id="f-ejs-service" type="text" placeholder="service_xxx">
+          </div>
+          <div class="field">
+            <label for="f-ejs-template">EmailJS template ID</label>
+            <input id="f-ejs-template" type="text" placeholder="template_xxx">
+          </div>
+        </div>
+        <div class="field">
+          <label for="f-ejs-private">EmailJS private key</label>
+          <input id="f-ejs-private" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current key">
+          <div class="hint" id="private-key-state"></div>
+        </div>
+        <p class="hint" style="margin:0">
+          The private key is stored on the server and never sent to candidates. Template variables: <code>to_email</code>,
+          <code>candidate_name</code>, <code>candidate_number</code>, <code>batch_name</code>, <code>test_title</code>,
+          <code>submitted_at</code>, <code>task1_prompt</code>, <code>task1_answer</code>, <code>task1_words</code>,
+          <code>task2_prompt</code>, <code>task2_answer</code>, <code>task2_words</code>, <code>pdf_name</code>,
+          <code>pdf_url</code>. Link the PDF with <code>{{pdf_url}}</code> — EmailJS attachments are a paid feature.
+        </p>
+        <p class="hint" id="email-state" style="margin:10px 0 0"></p>
       </div>
-      <p class="hint" style="margin:0">
-        The private key is stored on the server and never sent to candidates. Template variables: <code>to_email</code>,
-        <code>candidate_name</code>, <code>candidate_number</code>, <code>batch_name</code>, <code>test_title</code>,
-        <code>submitted_at</code>, <code>task1_prompt</code>, <code>task1_answer</code>, <code>task1_words</code>,
-        <code>task2_prompt</code>, <code>task2_answer</code>, <code>task2_words</code>, <code>pdf_name</code>,
-        <code>pdf_url</code>. Link the PDF with <code>{{pdf_url}}</code> — EmailJS attachments are a paid feature.
-      </p>
-      <p class="hint" id="email-state" style="margin:10px 0 0"></p>
-    </div>
+    </section>
 
     <div class="actions">
       <button class="btn primary" id="save" type="button">Save settings</button>

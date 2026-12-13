@@ -3,6 +3,7 @@
   'use strict';
 
   const AUTH = 'ielts.admin';
+  const TAB_KEY = 'ielts.admin.tab';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -51,6 +52,25 @@
     const t = value ? new Date(value).getTime() : 0;
     return Number.isFinite(t) && t > 0 ? t : null;
   }
+
+  // ---------- sections ----------
+  const tabs = $('admin-tabs');
+  function showTab(name) {
+    if (!tabs.querySelector(`button[data-panel="${name}"]`)) name = 'questions';
+    for (const button of tabs.querySelectorAll('button')) {
+      button.classList.toggle('active', button.dataset.panel === name);
+    }
+    for (const panel of document.querySelectorAll('.admin-panel')) {
+      panel.hidden = panel.dataset.panel !== name;
+    }
+    sessionStorage.setItem(TAB_KEY, name);
+    history.replaceState(null, '', `#${name}`);
+  }
+  tabs.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-panel]');
+    if (button) showTab(button.dataset.panel);
+  });
+  showTab(location.hash.slice(1) || sessionStorage.getItem(TAB_KEY) || 'questions');
 
   // ---------- boot ----------
   (async () => {
