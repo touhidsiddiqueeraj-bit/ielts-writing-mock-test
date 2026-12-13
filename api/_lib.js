@@ -8,6 +8,8 @@ const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST
 const PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY || 'zDzcOcUFuULnIrFU9';
 const PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY || '';
 const LOCAL_DIR = path.join(process.cwd(), '.data');
+export const DEFAULT_SLUG = 'default';
+const ADMIN_TTL = 7 * 24 * 60 * 60;
 
 const DEFAULT_TASK_1 =
   'The chart below shows the number of international students enrolled at a university in Australia between 2005 and 2020.\n\n' +
@@ -28,16 +30,23 @@ const clamp = (value, min, max, fallback) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
 };
 
+/* Site slugs travel in student links (?site=...) and Redis keys, so keep them boring. */
+export const siteSlug = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+const slugFromName = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+
 function defaults() {
   const task1 = { id: 'task1-default', title: 'International students 2005–2020', prompt: DEFAULT_TASK_1, image: '' };
   const task2 = { id: 'task2-default', title: 'University courses and employment', prompt: DEFAULT_TASK_2 };
   return {
     testTitle: 'IELTS Academic Writing — Mock Test',
+    siteName: '',
     evaluatorEmail: '',
     evaluatorName: '',
-    emailServiceId: process.env.EMAILJS_SERVICE_ID || '',
-    emailTemplateId: process.env.EMAILJS_TEMPLATE_ID || '',
-    adminPasswordHash: hash(process.env.ADMIN_PASSWORD || 'admin123'),
+    emailServiceId: '',
+    emailTemplateId: '',
+    emailPublicKey: '',
+    adminPasswordHash: '',
+    inbox: [],
     questionBank: { task1: [task1], task2: [task2] },
     batches: [{
       id: 'batch-default',
@@ -66,6 +75,40 @@ async function kv(command) {
   const data = await res.json();
   if (data.error) throw new Error(data.error);
   return data.result;
+}
+
+/* Generic JSON keys shared by tenants, admin accounts and admin tokens.
+   The plain "config" key is the pre-multi-tenant store and stays readable in dev. */
+function localPath(key) {
+  if (key === 'config') return path.join(LOCAL_DIR, 'config.json');
+  return path.join(LOCAL_DIR, 'kv', `${key.replace(/[^\w.-]/g, '_')}.json`);
+}
+
+async function readJson(key) {
+  if (useKv) {
+    const raw = await kv(['GET', key]);
+    return raw ? JSON.parse(raw) : null;
+  }
+  try { return JSON.parse(fs.readFileSync(localPath(key), 'utf8')); } catch { return null; }
+}
+
+async function writeJson(key, value, ttlSeconds) {
+  const json = JSON.stringify(value);
+  if (useKv) {
+    await kv(ttlSeconds ? ['SET', key, json, 'EX', ttlSeconds] : ['SET', key, json]);
+    return;
+  }
+  if (process.env.VERCEL) {
+    throw new Error('No database is connected. Add an Upstash Redis store to this Vercel project, then try again.');
+  }
+  const file = localPath(key);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, json);
+}
+
+async function removeJson(key) {
+  if (useKv) await kv(['DEL', key]);
+  else fs.rmSync(localPath(key), { force: true });
 }
 
 /* Older saves kept a single paper. Fold it into the question bank and one batch. */
@@ -100,6 +143,8 @@ function normalize(config) {
   const base = defaults();
   return {
     ...config,
+    siteName: String(config.siteName || ''),
+    inbox: Array.isArray(config.inbox) ? config.inbox.slice(0, 500) : [],
     questionBank: {
       task1: Array.isArray(bank.task1) ? bank.task1 : base.questionBank.task1,
       task2: Array.isArray(bank.task2) ? bank.task2 : base.questionBank.task2
@@ -109,34 +154,28 @@ function normalize(config) {
   };
 }
 
-export async function loadConfig() {
-  let stored = null;
-  if (useKv) {
-    const raw = await kv(['GET', 'config']);
-    if (raw) stored = JSON.parse(raw);
-  } else {
-    try {
-      stored = JSON.parse(fs.readFileSync(path.join(LOCAL_DIR, 'config.json'), 'utf8'));
-    } catch { /* first run */ }
-  }
+export async function loadConfig(slug = DEFAULT_SLUG) {
+  const site = siteSlug(slug) || DEFAULT_SLUG;
+  let stored = await readJson(`config:${site}`);
+  // Before tenant sites existed everything lived under the single "config" key.
+  // It is copied to config:default by the first save, not on a read.
+  if (!stored && site === DEFAULT_SLUG) stored = await readJson('config');
   const merged = { ...defaults(), ...migrateStored(stored) };
-  // An empty saved value must not shadow the server default (e.g. EMAILJS_SERVICE_ID).
-  if (!merged.emailServiceId) merged.emailServiceId = process.env.EMAILJS_SERVICE_ID || 'ielts';
-  if (!merged.emailTemplateId) merged.emailTemplateId = process.env.EMAILJS_TEMPLATE_ID || '';
+  merged.slug = site;
+  // Server-level EmailJS settings belong to the original single-site install only.
+  if (site === DEFAULT_SLUG) {
+    if (!merged.emailServiceId) merged.emailServiceId = process.env.EMAILJS_SERVICE_ID || 'ielts';
+    if (!merged.emailTemplateId) merged.emailTemplateId = process.env.EMAILJS_TEMPLATE_ID || '';
+  }
   return normalize(merged);
 }
 
-async function persistConfig(config) {
-  const json = JSON.stringify(config);
-  if (useKv) {
-    await kv(['SET', 'config', json]);
-    return;
-  }
-  if (process.env.VERCEL) {
-    throw new Error('No database is connected. Add an Upstash Redis store to this Vercel project, then try again.');
-  }
-  fs.mkdirSync(LOCAL_DIR, { recursive: true });
-  fs.writeFileSync(path.join(LOCAL_DIR, 'config.json'), json);
+export async function persistConfig(config, slug = DEFAULT_SLUG) {
+  const site = siteSlug(slug) || DEFAULT_SLUG;
+  const { slug: _slug, ...clean } = config;
+  await writeJson(`config:${site}`, clean);
+  // Keep the pre-tenant key in step so the older Vercel deployment still reads current data.
+  if (site === DEFAULT_SLUG) await writeJson('config', clean);
 }
 
 function cleanQuestion(q, kind) {
@@ -196,15 +235,17 @@ function cleanStudents(students, batches, current) {
   });
 }
 
-export async function saveConfig(patch) {
-  const current = await loadConfig();
+export async function saveConfig(patch, slug = DEFAULT_SLUG) {
+  const current = await loadConfig(slug);
   const next = { ...current };
 
   if (patch.testTitle !== undefined) next.testTitle = text(patch.testTitle, 120) || current.testTitle;
+  if (patch.siteName !== undefined) next.siteName = text(patch.siteName, 80) || current.siteName;
   if (patch.evaluatorEmail !== undefined) next.evaluatorEmail = text(patch.evaluatorEmail, 200);
   if (patch.evaluatorName !== undefined) next.evaluatorName = text(patch.evaluatorName, 100);
   if (patch.emailServiceId !== undefined) next.emailServiceId = text(patch.emailServiceId, 100);
   if (patch.emailTemplateId !== undefined) next.emailTemplateId = text(patch.emailTemplateId, 100);
+  if (patch.emailPublicKey) next.emailPublicKey = text(patch.emailPublicKey, 120);
   if (patch.emailPrivateKey) next.emailPrivateKey = text(patch.emailPrivateKey, 200);
   if (patch.questionBank !== undefined) {
     const bank = patch.questionBank || {};
@@ -220,7 +261,7 @@ export async function saveConfig(patch) {
   if (patch.students !== undefined) next.students = cleanStudents(patch.students, next.batches, current);
   if (patch.adminPassword) next.adminPasswordHash = hash(patch.adminPassword);
 
-  await persistConfig(next);
+  await persistConfig(next, slug);
   return next;
 }
 
@@ -302,6 +343,7 @@ export async function readAnswerSheet(id) {
 export function publicConfig(config) {
   return {
     testTitle: config.testTitle,
+    siteName: config.siteName || '',
     portal: portalSummary(config),
     emailReady: emailReady(config)
   };
@@ -322,13 +364,18 @@ function portalSummary(config) {
   return { openNow, nextOpenAt: nextOpen ? nextOpen.openAt : null };
 }
 
-const effectivePrivateKey = (config) => config.emailPrivateKey || PRIVATE_KEY;
+const effectivePrivateKey = (config) => config.emailPrivateKey || (config.slug === DEFAULT_SLUG ? PRIVATE_KEY : '');
+const effectivePublicKey = (config) => config.emailPublicKey || (config.slug === DEFAULT_SLUG ? PUBLIC_KEY : '');
 
-export function adminConfig(config) {
+export function adminConfig(config, meta = {}) {
   const { adminPasswordHash, emailPrivateKey, ...rest } = config;
   const status = emailStatus(config);
   return {
     ...rest,
+    slug: meta.slug || DEFAULT_SLUG,
+    adminEmail: meta.email || '',
+    adminName: meta.name || '',
+    publicKeySet: Boolean(effectivePublicKey(config)),
     students: config.students.map(({ passwordHash, ...s }) => ({ ...s, hasPassword: Boolean(passwordHash) })),
     privateKeySet: Boolean(effectivePrivateKey(config)),
     emailReady: status.ready,
@@ -337,21 +384,118 @@ export function adminConfig(config) {
   };
 }
 
-export function isAdmin(password, config) {
-  return Boolean(password) && hash(password) === config.adminPasswordHash;
-}
-
 export function readBody(req) {
   if (!req.body) return {};
   if (typeof req.body !== 'string') return req.body;
   try { return JSON.parse(req.body); } catch { return {}; }
 }
 
+// ---------- admin accounts ----------
+const cleanEmail = (value) => String(value ?? '').trim().toLowerCase().slice(0, 200);
+const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+function setAccountPassword(account, password) {
+  account.salt = crypto.randomBytes(16).toString('hex');
+  account.hash = crypto.scryptSync(String(password), account.salt, 32).toString('hex');
+  return account;
+}
+
+function passwordMatches(password, account) {
+  if (!account?.salt || !account?.hash) return false;
+  const digest = crypto.scryptSync(String(password), account.salt, 32);
+  const stored = Buffer.from(account.hash, 'hex');
+  return digest.length === stored.length && crypto.timingSafeEqual(digest, stored);
+}
+
+async function freeSlug(siteName) {
+  const base = slugFromName(siteName) || 'test-site';
+  let slug = base;
+  for (let n = 2; await readJson(`tenant:${slug}`); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+/* A new site starts from the small built-in template: no students, no copied charts. */
+export async function createTenant({ siteName, name, email, password }) {
+  const site = text(siteName, 80) || 'My test centre';
+  const adminEmail = cleanEmail(email);
+  const adminName = text(name, 60) || site;
+  if (!validEmail(adminEmail)) throw new Error('Enter a valid email address.');
+  if (String(password || '').length < 8) throw new Error('Use a password of at least 8 characters.');
+  if (await readJson(`admin:${adminEmail}`)) throw new Error('An account with that email already exists. Sign in instead.');
+
+  const slug = await freeSlug(site);
+  const config = defaults();
+  config.siteName = site;
+  config.testTitle = site;
+
+  await persistConfig(config, slug);
+  await writeJson(`tenant:${slug}`, { slug, name: site, email: adminEmail, createdAt: Date.now() });
+
+  const account = setAccountPassword({ email: adminEmail, name: adminName, slug, createdAt: Date.now() }, password);
+  await writeJson(`admin:${adminEmail}`, account);
+  return account;
+}
+
+export async function loginAdmin(email, password) {
+  const account = await readJson(`admin:${cleanEmail(email)}`);
+  return account && passwordMatches(password, account) ? account : null;
+}
+
+/* The first administrator predates accounts: adopt the stored password on first email login. */
+export async function adoptLegacyAdmin(email, password) {
+  const config = await loadConfig(DEFAULT_SLUG);
+  const legacyEmail = cleanEmail(config.evaluatorEmail);
+  const stored = cleanEmail(email);
+  if (!legacyEmail || legacyEmail !== stored) return null;
+  if (!config.adminPasswordHash || hash(password) !== config.adminPasswordHash) return null;
+  if (await readJson(`admin:${stored}`)) return null;
+  const account = setAccountPassword({
+    email: stored,
+    name: config.evaluatorName || 'Administrator',
+    slug: DEFAULT_SLUG,
+    createdAt: Date.now()
+  }, password);
+  await writeJson(`admin:${stored}`, account);
+  return account;
+}
+
+export async function setAdminPassword(account, password) {
+  const next = setAccountPassword({ ...account }, String(password));
+  await writeJson(`admin:${next.email}`, next);
+  return next;
+}
+
+export async function adminToken(account) {
+  const token = crypto.randomBytes(24).toString('hex');
+  await writeJson(`adminsession:${token}`, { email: account.email }, ADMIN_TTL);
+  return token;
+}
+
+export async function adminFromToken(token) {
+  const value = String(token || '');
+  if (!/^[a-f0-9]{48}$/.test(value)) return null;
+  const rec = await readJson(`adminsession:${value}`);
+  if (!rec) return null;
+  return readJson(`admin:${rec.email}`);
+}
+
+export async function signOutAdmin(token) {
+  const value = String(token || '');
+  if (/^[a-f0-9]{48}$/.test(value)) await removeJson(`adminsession:${value}`);
+}
+
+// ---------- inbox ----------
+/* One compact record per submission; the PDF itself stays behind its random link. */
+export async function recordSubmission(config, slug, entry) {
+  config.inbox = [entry, ...(config.inbox || [])].slice(0, 500);
+  await persistConfig(config, slug);
+}
+
 // ---------- email ----------
 export function emailStatus(config) {
   const missing = [];
   if (!effectivePrivateKey(config)) missing.push('EmailJS private key');
-  if (!PUBLIC_KEY) missing.push('the EmailJS public key');
+  if (!effectivePublicKey(config)) missing.push('the EmailJS public key');
   if (!config.emailServiceId) missing.push('EmailJS service ID');
   if (!config.emailTemplateId) missing.push('EmailJS template ID');
   return { ready: missing.length === 0, missing };
@@ -380,7 +524,7 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
       body: JSON.stringify({
         service_id: config.emailServiceId,
         template_id: config.emailTemplateId,
-        user_id: PUBLIC_KEY,
+        user_id: effectivePublicKey(config),
         accessToken: effectivePrivateKey(config),
         template_params: {
           to_email: config.evaluatorEmail,

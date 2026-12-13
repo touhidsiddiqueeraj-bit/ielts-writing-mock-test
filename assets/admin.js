@@ -1,14 +1,14 @@
-/* Admin console: batches, question bank, student roster and email settings, stored on the server. */
+/* Admin console: batches, question bank, student roster, submissions inbox and email settings. */
 (() => {
   'use strict';
 
-  const AUTH = 'ielts.admin';
+  const TOKEN_KEY = 'ielts.admin.token';
   const TAB_KEY = 'ielts.admin.tab';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   let cfg = null;
-  let password = sessionStorage.getItem(AUTH) || '';
+  let token = sessionStorage.getItem(TOKEN_KEY) || '';
   let model = { batches: [], bank: { task1: [], task2: [] }, students: [] };
   let msgTimer = null;
 
@@ -22,7 +22,11 @@
     });
     let data = {};
     try { data = await res.json(); } catch { /* non-JSON */ }
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
     return data;
   }
 
@@ -35,8 +39,8 @@
     msgTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
 
-  function showLoginError(text) {
-    const el = $('admin-err');
+  function showAuthError(id, text) {
+    const el = $(id);
     el.textContent = text;
     el.hidden = false;
   }
@@ -56,7 +60,7 @@
   // ---------- sections ----------
   const tabs = $('admin-tabs');
   function showTab(name) {
-    if (!tabs.querySelector(`button[data-panel="${name}"]`)) name = 'questions';
+    if (!tabs.querySelector(`button[data-panel="${name}"]`)) name = 'inbox';
     for (const button of tabs.querySelectorAll('button')) {
       button.classList.toggle('active', button.dataset.panel === name);
     }
@@ -70,24 +74,41 @@
     const button = e.target.closest('button[data-panel]');
     if (button) showTab(button.dataset.panel);
   });
-  showTab(location.hash.slice(1) || sessionStorage.getItem(TAB_KEY) || 'questions');
+  showTab(location.hash.slice(1) || sessionStorage.getItem(TAB_KEY) || 'inbox');
 
-  // ---------- boot ----------
+  // ---------- auth ----------
+  function showLogin() {
+    $('admin-panel').hidden = true;
+    $('admin-login').hidden = false;
+    $('admin-email').focus();
+  }
+
+  function switchAuth(signup) {
+    $('signin-view').hidden = signup;
+    $('signup-view').hidden = !signup;
+    (signup ? $('su-site') : $('admin-email')).focus();
+  }
+
+  $('show-signup').addEventListener('click', (e) => { e.preventDefault(); switchAuth(true); });
+  $('show-login').addEventListener('click', (e) => { e.preventDefault(); switchAuth(false); });
+
   (async () => {
-    if (!password) {
-      $('admin-login').hidden = false;
-      $('admin-pass').focus();
-      return;
-    }
+    if (!token) return showLogin();
     try {
-      showPanel(await api('/api/admin/config', { password }));
+      showPanel((await api('/api/admin/config', { token })).config);
     } catch {
-      sessionStorage.removeItem(AUTH);
-      password = '';
-      $('admin-login').hidden = false;
-      $('admin-pass').focus();
+      sessionStorage.removeItem(TOKEN_KEY);
+      token = '';
+      showLogin();
     }
   })();
+
+  async function signIn(path, body) {
+    const data = await api(path, body);
+    token = data.token;
+    sessionStorage.setItem(TOKEN_KEY, token);
+    showPanel(data.config);
+  }
 
   $('admin-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -95,13 +116,10 @@
     const button = $('admin-form').querySelector('button');
     button.disabled = true;
     try {
-      const config = await api('/api/admin/config', { password: $('admin-pass').value });
-      password = $('admin-pass').value;
-      sessionStorage.setItem(AUTH, password);
+      await signIn('/api/admin/login', { email: $('admin-email').value.trim(), password: $('admin-pass').value });
       $('admin-pass').value = '';
-      showPanel(config);
     } catch (err) {
-      showLoginError(err.message);
+      showAuthError('admin-err', err.message);
       $('admin-pass').value = '';
       $('admin-pass').focus();
     } finally {
@@ -109,8 +127,31 @@
     }
   });
 
-  $('sign-out').addEventListener('click', () => {
-    sessionStorage.removeItem(AUTH);
+  $('signup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('signup-err').hidden = true;
+    const button = $('signup-form').querySelector('button');
+    button.disabled = true;
+    try {
+      await signIn('/api/admin/signup', {
+        name: $('su-name').value.trim(),
+        siteName: $('su-site').value.trim(),
+        email: $('su-email').value.trim(),
+        password: $('su-pass').value
+      });
+      $('su-pass').value = '';
+      showTab('students');
+      message('Account created. Add your first student.');
+    } catch (err) {
+      showAuthError('signup-err', err.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $('sign-out').addEventListener('click', async () => {
+    try { await api('/api/admin/logout', { token }); } catch { /* token expires anyway */ }
+    sessionStorage.removeItem(TOKEN_KEY);
     location.reload();
   });
 
@@ -128,30 +169,69 @@
 
     $('admin-login').hidden = true;
     $('admin-panel').hidden = false;
+    $('admin-site').textContent = cfg.siteName || cfg.testTitle || '';
     $('f-title').value = cfg.testTitle || '';
+    $('f-site').value = cfg.siteName || '';
+    $('admin-who').value = cfg.adminEmail || '';
+
+    const link = new URL('index.html', location.href);
+    link.search = '';
+    if (cfg.slug && cfg.slug !== 'default') link.searchParams.set('site', cfg.slug);
+    $('site-link').value = link.href;
+    $('student-link').href = link.href;
+
     $('f-evaluator').value = cfg.evaluatorEmail || '';
     $('f-evaluator-name').value = cfg.evaluatorName || '';
     $('f-ejs-service').value = cfg.emailServiceId || '';
     $('f-ejs-template').value = cfg.emailTemplateId || '';
+    $('f-ejs-public').value = '';
     $('f-ejs-private').value = '';
     $('f-admin-pass').value = '';
+    $('public-key-state').textContent = cfg.publicKeySet
+      ? 'A public key is set. Paste a new one to replace it.'
+      : 'No public key set yet.';
     $('private-key-state').textContent = cfg.privateKeySet
       ? 'A private key is set. Leave the field blank to keep it.'
       : 'No private key set yet — paste the key from EmailJS → Account → API keys.';
     $('admin-state').textContent = cfg.storage === 'none' ? 'No database' : 'Loaded from server';
     $('storage-warning').hidden = cfg.storage !== 'none';
     $('storage-warning').textContent = cfg.storage === 'none'
-      ? 'No database is connected. Saving will fail: open Vercel → Storage → Create → Upstash for Redis and connect it to this project, then redeploy.'
+      ? 'No database is connected. Saving will fail until the server storage settings are added.'
       : '';
 
     $('email-state').textContent = cfg.emailReady
-      ? 'Email is ready. Submissions are sent to the evaluator address above.'
-      : `Email is not ready yet. Missing: ${(cfg.emailMissing || []).join(', ') || 'configuration'}.`;
-    $('email-state').style.color = cfg.emailReady ? '#1a7f37' : '#b42318';
+      ? 'Email is ready. Each submission is also sent to the evaluator address above.'
+      : `Email is optional. Missing: ${(cfg.emailMissing || []).join(', ') || 'configuration'}.`;
+    $('email-state').style.color = cfg.emailReady ? '#1a7f37' : '#6b7280';
 
+    renderInbox();
     renderBank();
     renderStudents();
     renderBatches();
+  }
+
+  // ---------- inbox ----------
+  function renderInbox() {
+    const box = $('inbox-list');
+    const items = cfg.inbox || [];
+    if (!items.length) {
+      box.innerHTML = '<p class="empty">No submissions yet. They appear here as candidates submit.</p>';
+      return;
+    }
+    box.innerHTML = items.map((e) => `
+      <div class="inbox-row">
+        <div class="inbox-main">
+          <b>${esc(e.name)}</b> <span class="muted">· ${esc(e.studentId || '')}</span>
+          <div class="inbox-meta">
+            ${esc(e.batchName || '—')} · ${new Date(e.submittedAt).toLocaleString()} ·
+            Task 1 ${e.task1Words || 0} words · Task 2 ${e.task2Words || 0} words
+          </div>
+        </div>
+        <div class="inbox-side">
+          <span class="tag ${e.emailed ? 'on' : ''}">${e.emailed ? 'emailed' : 'inbox only'}</span>
+          <a class="btn ghost" href="/api/file?id=${encodeURIComponent(e.id)}" target="_blank" rel="noopener">Open PDF</a>
+        </div>
+      </div>`).join('');
   }
 
   // ---------- batches ----------
@@ -382,6 +462,15 @@
   });
 
   // ---------- save ----------
+  $('copy-link').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('site-link').value);
+      message('Student link copied.');
+    } catch {
+      $('site-link').select();
+    }
+  });
+
   $('save').addEventListener('click', async () => {
     const button = $('save');
     button.disabled = true;
@@ -395,8 +484,9 @@
       }));
 
       const patch = {
-        password,
+        token,
         testTitle: $('f-title').value,
+        siteName: $('f-site').value,
         evaluatorEmail: $('f-evaluator').value,
         evaluatorName: $('f-evaluator-name').value,
         emailServiceId: $('f-ejs-service').value,
@@ -405,15 +495,12 @@
         batches: model.batches,
         students
       };
+      if ($('f-ejs-public').value) patch.emailPublicKey = $('f-ejs-public').value;
       if ($('f-ejs-private').value) patch.emailPrivateKey = $('f-ejs-private').value;
       if ($('f-admin-pass').value) patch.adminPassword = $('f-admin-pass').value;
 
       const next = await api('/api/admin/save', patch);
-      if (patch.adminPassword) {
-        password = patch.adminPassword;
-        sessionStorage.setItem(AUTH, password);
-      }
-      showPanel(next);
+      showPanel(next.config);
       $('admin-state').textContent = 'Saved';
       message('Settings saved — candidates see them on their next sign-in.');
     } catch (err) {

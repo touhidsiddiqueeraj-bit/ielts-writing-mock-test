@@ -1,15 +1,16 @@
-import { loadConfig, hash, findStudent, batchFor, paperFor, createSession, readBody } from './_lib.js';
+import { loadConfig, hash, findStudent, batchFor, paperFor, createSession, readBody, siteSlug, DEFAULT_SLUG } from './_lib.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { id = '', password = '' } = readBody(req);
+  const { id = '', password = '', site = '' } = readBody(req);
   const studentId = String(id || '').trim().slice(0, 40);
   if (!studentId) return res.status(400).json({ error: 'Enter your student ID.' });
+  const slug = siteSlug(site) || DEFAULT_SLUG;
 
   try {
-    const config = await loadConfig();
+    const config = await loadConfig(slug);
     if (!config.students.length) {
       return res.status(403).json({ error: 'No students have been registered yet. Ask the administrator.' });
     }
@@ -32,6 +33,7 @@ export default async function handler(req, res) {
 
     const paper = paperFor(config, batch);
     const sessionId = await createSession({
+      slug,
       studentId: student.id,
       name: student.name,
       number: student.number,

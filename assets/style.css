@@ -283,6 +283,7 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
 .admin-top .brand { font-size: 17px; }
 .admin-top .spacer { flex: 1; }
 .admin-top .muted { color: #b9c0c8; font-size: 12px; }
+.admin-site { font-size: 12px; color: #b9c0c8; padding-left: 12px; border-left: 1px solid #4a5058; }
 .admin-tabs {
   display: flex;
   gap: 2px;
@@ -379,6 +380,18 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
 .students-wrap { max-height: 460px; overflow: auto; }
 .empty { font-size: 13px; color: var(--muted); padding: 10px 0; }
 
+/* ---------- admin: inbox ---------- */
+.inbox-list { display: flex; flex-direction: column; }
+.inbox-row { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid #e8eaee; }
+.inbox-row:first-child { border-top: 0; }
+.inbox-main { flex: 1; min-width: 0; font-size: 14px; }
+.inbox-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.inbox-side { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inbox-side .btn { font-size: 12px; padding: 5px 10px; text-decoration: none; }
+.copy-row { display: flex; gap: 8px; align-items: center; }
+.copy-row input { flex: 1; }
+.card h2 .tag { text-transform: none; letter-spacing: normal; vertical-align: middle; margin-left: 6px; }
+
 @media (max-width: 900px) {
   .workspace { flex-direction: column; }
   .pane.question { flex: 0 0 auto; max-height: 40%; }
@@ -394,8 +407,10 @@ dialog::backdrop { background: rgba(20, 26, 34, .55); }
   .timer .tlabel { display: none; }
   .bottombar { flex-wrap: wrap; }
   .admin-top { flex-wrap: wrap; gap: 10px; }
+  .admin-site { padding-left: 0; border-left: 0; }
   .admin-tabs { padding: 0 6px; }
   .card { padding: 18px 16px; }
   .actions { padding: 14px 16px; }
   #admin-msg { margin-left: 0; }
+  .inbox-row { flex-direction: column; align-items: flex-start; }
 }

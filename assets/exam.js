@@ -3,7 +3,13 @@
   'use strict';
 
   const SESSION_KEY = 'ielts.session';
+  const SITE_KEY = 'ielts.site';
   const $ = (id) => document.getElementById(id);
+
+  const site = ((new URLSearchParams(location.search).get('site') || localStorage.getItem(SITE_KEY) || '')
+    .toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40));
+  if (site) localStorage.setItem(SITE_KEY, site);
+  const siteQuery = site ? `?site=${encodeURIComponent(site)}` : '';
 
   let cfg = null;
   let ses = null;
@@ -72,7 +78,7 @@
   (async () => {
     $('cand-id').focus();
     try {
-      cfg = await api('/api/config');
+      cfg = await api(`/api/config${siteQuery}`);
       $('login-title').textContent = `${cfg.testTitle} · two writing tasks`;
       const portal = cfg.portal || {};
       $('portal-state').textContent = portal.openNow
@@ -125,7 +131,7 @@
     button.disabled = true;
     button.textContent = 'Checking…';
     try {
-      const data = await api('/api/login', { id, password });
+      const data = await api('/api/login', { site, id, password });
       ses = {
         sessionId: data.sessionId,
         offset: data.now - Date.now(),
@@ -414,7 +420,7 @@
       result = { emailed: false };
     }
 
-    if (result.emailed) {
+    if (result.delivered || result.emailed) {
       note.textContent = auto
         ? 'Time was up, so your answers were submitted automatically. Well done.'
         : 'Your answers have been submitted. Well done — you can close this window.';

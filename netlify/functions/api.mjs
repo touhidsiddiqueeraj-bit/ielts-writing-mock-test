@@ -8,7 +8,10 @@ const routes = {
   submit: () => import('../../api/submit.js'),
   file: () => import('../../api/file.js'),
   'admin/config': () => import('../../api/admin/config.js'),
-  'admin/save': () => import('../../api/admin/save.js')
+  'admin/save': () => import('../../api/admin/save.js'),
+  'admin/login': () => import('../../api/admin/login.js'),
+  'admin/signup': () => import('../../api/admin/signup.js'),
+  'admin/logout': () => import('../../api/admin/logout.js')
 };
 
 export const config = { path: '/api/*' };
