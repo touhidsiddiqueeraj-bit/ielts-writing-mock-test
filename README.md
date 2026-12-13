@@ -1,4 +1,7 @@
-# IELTS Writing — mock test (Vercel)
+# IELTS Writing — mock test
+
+Live: <https://ielts-writingmock.netlify.app/> (administrator console at `/admin`). Hosted on Netlify; Vercel
+still works as a fallback.
 
 A computer-delivered IELTS writing test with an administrator console. Candidates sign in with their own ID and
 password, watch a one-minute introduction, then get a server-issued deadline for their batch. On submit the answers
