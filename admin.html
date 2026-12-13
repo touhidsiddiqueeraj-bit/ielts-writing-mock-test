@@ -12,17 +12,48 @@
   <div class="admin-login" id="admin-login" hidden>
     <div class="login-card">
       <div class="brand">IELTS<span>on computer</span></div>
-      <h1>Administrator login</h1>
-      <form id="admin-form" autocomplete="off">
-        <label>Admin password
-          <input id="admin-pass" type="password" required>
-        </label>
-        <button class="btn primary" type="submit">Sign in</button>
-        <p class="err" id="admin-err" hidden></p>
-      </form>
-      <div class="login-foot">
-        <span class="muted small">Set in the admin panel below.</span>
-        <a href="index.html">Student page</a>
+
+      <div id="signin-view">
+        <h1>Administrator sign in</h1>
+        <form id="admin-form" autocomplete="off">
+          <label>Email
+            <input id="admin-email" type="email" required autocomplete="username">
+          </label>
+          <label>Password
+            <input id="admin-pass" type="password" required autocomplete="current-password">
+          </label>
+          <button class="btn primary" type="submit">Sign in</button>
+          <p class="err" id="admin-err" hidden></p>
+        </form>
+        <div class="login-foot">
+          <a href="#" id="show-signup">New here? Create an account</a>
+          <a href="index.html">Student page</a>
+        </div>
+      </div>
+
+      <div id="signup-view" hidden>
+        <h1>Create your account</h1>
+        <p class="muted small">You get your own students, questions, batches and submissions inbox.</p>
+        <form id="signup-form" autocomplete="off">
+          <label>Your name
+            <input id="su-name" maxlength="60" autocomplete="name">
+          </label>
+          <label>Test centre or site name
+            <input id="su-site" maxlength="80" required placeholder="e.g. Greenfield IELTS Centre">
+          </label>
+          <label>Email
+            <input id="su-email" type="email" required autocomplete="username">
+          </label>
+          <label>Password
+            <input id="su-pass" type="password" required minlength="8" autocomplete="new-password">
+          </label>
+          <button class="btn primary" type="submit">Create account</button>
+          <p class="err" id="signup-err" hidden></p>
+        </form>
+        <div class="login-foot">
+          <a href="#" id="show-login">Already have an account? Sign in</a>
+          <a href="index.html">Student page</a>
+        </div>
       </div>
     </div>
   </div>
@@ -30,23 +61,37 @@
   <div class="admin-wrap" id="admin-panel" hidden>
     <div class="admin-top">
       <div class="brand">IELTS<span>on computer</span></div>
+      <span class="admin-site" id="admin-site"></span>
       <div class="spacer"></div>
       <span class="muted" id="admin-state">Not saved</span>
       <button class="btn ghost" id="sign-out" type="button">Sign out</button>
-      <a class="btn ghost" href="index.html" target="_blank" rel="noopener">Student page</a>
+      <a class="btn ghost" id="student-link" href="index.html" target="_blank" rel="noopener">Student page</a>
     </div>
 
     <div class="storage-warning" id="storage-warning" hidden></div>
 
     <nav class="admin-tabs" id="admin-tabs" aria-label="Sections">
+      <button type="button" data-panel="inbox">Submissions</button>
       <button type="button" data-panel="questions">Questions</button>
       <button type="button" data-panel="batches">Batches &amp; portal</button>
       <button type="button" data-panel="students">Students</button>
       <button type="button" data-panel="settings">Settings</button>
     </nav>
 
+    <!-- ---------- inbox ---------- -->
+    <section class="admin-panel" data-panel="inbox">
+      <div class="card">
+        <h2>Submissions</h2>
+        <p class="hint" style="margin:-8px 0 16px">
+          Every submitted test appears here with its answer sheet. Email to the evaluator is optional —
+          open a sheet straight from this list.
+        </p>
+        <div class="inbox-list" id="inbox-list"></div>
+      </div>
+    </section>
+
     <!-- ---------- questions ---------- -->
-    <section class="admin-panel" data-panel="questions">
+    <section class="admin-panel" data-panel="questions" hidden>
       <div class="card">
         <h2>Question bank</h2>
         <p class="hint" style="margin:-8px 0 16px">
@@ -107,23 +152,45 @@
     <!-- ---------- settings ---------- -->
     <section class="admin-panel" data-panel="settings" hidden>
       <div class="card">
-        <h2>Test</h2>
+        <h2>Your site</h2>
+        <div class="grid2">
+          <div class="field">
+            <label for="f-title">Test title</label>
+            <input id="f-title" maxlength="90">
+          </div>
+          <div class="field">
+            <label for="f-site">Site name</label>
+            <input id="f-site" maxlength="80">
+          </div>
+        </div>
         <div class="field">
-          <label for="f-title">Test title</label>
-          <input id="f-title" maxlength="90">
+          <label for="site-link">Student link</label>
+          <div class="copy-row">
+            <input id="site-link" readonly>
+            <button class="btn ghost" id="copy-link" type="button">Copy</button>
+          </div>
+          <div class="hint">Give this link to your candidates. It decides which site's students and questions they see.</div>
         </div>
       </div>
 
       <div class="card">
-        <h2>Administrator password</h2>
+        <h2>Your account</h2>
         <div class="field">
-          <label for="f-admin-pass">New admin password</label>
+          <label>Signed in as</label>
+          <input id="admin-who" readonly>
+        </div>
+        <div class="field">
+          <label for="f-admin-pass">New password</label>
           <input id="f-admin-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current password">
         </div>
       </div>
 
       <div class="card">
-        <h2>Evaluation email</h2>
+        <h2>Evaluation email <span class="tag">optional</span></h2>
+        <p class="hint" style="margin:-8px 0 14px">
+          Submissions always land in the Submissions tab. Fill this in only if you also want each one emailed.
+          Use your own EmailJS account; the server key stays here and is never sent to candidates.
+        </p>
         <div class="grid2">
           <div class="field">
             <label for="f-evaluator">Evaluator email</label>
@@ -144,17 +211,24 @@
             <input id="f-ejs-template" type="text" placeholder="template_xxx">
           </div>
         </div>
-        <div class="field">
-          <label for="f-ejs-private">EmailJS private key</label>
-          <input id="f-ejs-private" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current key">
-          <div class="hint" id="private-key-state"></div>
+        <div class="grid2">
+          <div class="field">
+            <label for="f-ejs-public">EmailJS public key</label>
+            <input id="f-ejs-public" type="text" placeholder="From EmailJS → Account → API keys">
+            <div class="hint" id="public-key-state"></div>
+          </div>
+          <div class="field">
+            <label for="f-ejs-private">EmailJS private key</label>
+            <input id="f-ejs-private" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current key">
+            <div class="hint" id="private-key-state"></div>
+          </div>
         </div>
         <p class="hint" style="margin:0">
-          The private key is stored on the server and never sent to candidates. Template variables: <code>to_email</code>,
-          <code>candidate_name</code>, <code>candidate_number</code>, <code>batch_name</code>, <code>test_title</code>,
-          <code>submitted_at</code>, <code>task1_prompt</code>, <code>task1_answer</code>, <code>task1_words</code>,
-          <code>task2_prompt</code>, <code>task2_answer</code>, <code>task2_words</code>, <code>pdf_name</code>,
-          <code>pdf_url</code>. Link the PDF with <code>{{pdf_url}}</code> — EmailJS attachments are a paid feature.
+          Template variables: <code>to_email</code>, <code>candidate_name</code>, <code>candidate_number</code>,
+          <code>batch_name</code>, <code>test_title</code>, <code>submitted_at</code>, <code>task1_prompt</code>,
+          <code>task1_answer</code>, <code>task1_words</code>, <code>task2_prompt</code>, <code>task2_answer</code>,
+          <code>task2_words</code>, <code>pdf_name</code>, <code>pdf_url</code>.
+          Link the PDF with <code>{{pdf_url}}</code> — EmailJS attachments are a paid feature.
         </p>
         <p class="hint" id="email-state" style="margin:10px 0 0"></p>
       </div>

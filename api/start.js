@@ -18,7 +18,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ now: Date.now(), deadline: session.deadline, startedAt: session.startedAt });
     }
 
-    const config = await loadConfig();
+    const config = await loadConfig(session.slug);
     const batch = batchFor(config, session.batchId);
     const now = Date.now();
     if (batch.openAt && now < batch.openAt) {

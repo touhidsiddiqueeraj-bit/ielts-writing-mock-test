@@ -22,7 +22,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ now, started: true, deadline: session.deadline, startedAt: session.startedAt });
     }
 
-    const config = await loadConfig();
+    const config = await loadConfig(session.slug);
     const batch = batchFor(config, session.batchId);
     if (batch.openAt && now < batch.openAt) {
       return res.status(409).json({ error: 'The test portal has not opened yet.', opensAt: batch.openAt, batch: batch.name });
