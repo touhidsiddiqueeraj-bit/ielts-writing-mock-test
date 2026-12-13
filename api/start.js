@@ -21,8 +21,11 @@ export default async function handler(req, res) {
     const config = await loadConfig();
     const batch = batchFor(config, session.batchId);
     const now = Date.now();
+    if (batch.openAt && now < batch.openAt) {
+      return res.status(409).json({ error: 'The test portal has not opened yet.', opensAt: batch.openAt, batch: batch.name });
+    }
     if (batch.closeAt && now > batch.closeAt) {
-      return res.status(409).json({ error: 'The test window for your batch has closed.', closedAt: batch.closeAt });
+      return res.status(409).json({ error: 'The test window for your batch has closed.', closedAt: batch.closeAt, batch: batch.name });
     }
 
     const minutes = Number(batch.durationMinutes) || 60;

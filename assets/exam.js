@@ -87,8 +87,25 @@
 
     try { ses = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { ses = null; }
     if (ses && ses.sessionId) {
-      if (ses.deadline) showExam();
-      else showIntro();
+      // A saved session is not proof: the batch window may have moved since.
+      try {
+        const state = await api('/api/session', { sessionId: ses.sessionId });
+        if (state.started) {
+          ses.deadline = state.deadline;
+          ses.startedAt = state.startedAt;
+          ses.offset = state.now - Date.now();
+          saveSession();
+          showExam();
+        } else {
+          showIntro();
+        }
+      } catch (err) {
+        localStorage.removeItem(SESSION_KEY);
+        ses = null;
+        if (err.data && (err.data.opensAt || err.data.closedAt)) showPortal(err.data);
+        else showLogin();
+      }
+      return;
     }
   })();
 
