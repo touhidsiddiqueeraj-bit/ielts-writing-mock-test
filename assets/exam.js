@@ -205,6 +205,9 @@
   async function beginTest() {
     if (starting || !ses) return;
     starting = true;
+    const video = $('intro-video');
+    video.pause();
+    video.currentTime = 0;
     $('intro-skip').disabled = true;
     try {
       const data = await api('/api/start', { sessionId: ses.sessionId });
@@ -439,6 +442,20 @@
     });
   }
 
+  // jsPDF stores a PNG at close to its raw size, which turned one chart into a
+  // multi-megabyte PDF; a JPEG copy keeps the chart well under a tenth of that.
+  function asJpeg(img, maxWidth = 1000, quality = 0.82) {
+    const scale = Math.min(1, maxWidth / img.naturalWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
   async function buildPdf() {
     const JsPDF = await loadJsPDF();
     const doc = new JsPDF({ unit: 'mm', format: 'a4' });
@@ -517,7 +534,7 @@
           const w = Math.min(W, 140);
           const h = (w * img.naturalHeight) / img.naturalWidth;
           room(h + 4);
-          doc.addImage(ses.task1Image, ses.task1Image.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG', M, y, w, h);
+          doc.addImage(asJpeg(img), 'JPEG', M, y, w, h);
           y += h + 4;
         } catch { /* keep going without the image */ }
       }
