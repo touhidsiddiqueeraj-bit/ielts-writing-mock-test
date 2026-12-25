@@ -3,29 +3,42 @@
 Live: <https://ielts-writingmock.netlify.app/> (administrator console at `/admin`). Hosted on Netlify; Vercel
 still works as a fallback.
 
-A computer-delivered IELTS **Academic Writing** and **Academic Reading** test with an administrator console.
-Each administrator signs up and runs an independent site: their own students, questions, batches and submissions
-inbox, reached through their own student link. Candidates sign in with their own ID and password; their batch
-determines whether they take a Writing test or a 3-passage / 40-question Reading test.
-
-- **Writing** — candidates watch a one-minute introduction, get a server-issued deadline, and submit a PDF answer sheet that appears in the Submissions tab (and can optionally be emailed).
-- **Reading (Academic)** — candidates see a computer-delivered IELTS split-pane interface (resizable divider, passage highlighting, text-size controls, Part 1–3 tabs, 1–40 question navigator, flagging, autosave). Answer keys stay strictly on the server; on submit every question is checked automatically, scored out of 40 with an estimated Academic band score, saved as a printable report, and sent to the administrator's Submissions tab (and optionally emailed).
+A computer-delivered IELTS **Academic Writing** and **Academic Reading** mock test platform with a multi-tenant
+administrator console. Each administrator signs up and runs an independent site with their own students,
+questions, batches and submissions inbox, reached through their own student link. Candidates sign in with their
+own ID and password; their assigned batch determines whether they take a Writing test or a 3-passage /
+40-question Academic Reading test.
 
 - `/` — student test (add `?site=<slug>` for a non-default site)
 - `/admin` — administrator console: sign in or create an account
+- **Writing** — candidates watch a one-minute introduction, get a server-issued deadline, and submit a PDF answer sheet (with an examiner marking page) that appears in the Submissions tab and can optionally be emailed.
+- **Reading (Academic)** — candidates take the test in a computer-delivered IELTS split-pane interface (resizable divider, passage highlighting, text-size controls, Part 1–3 tabs, 1–40 question navigator, flagging, autosave). Answer keys stay strictly on the server; on submit every question is checked automatically, scored out of 40 with an estimated Academic band score, saved as a printable report, and sent to the administrator's Submissions tab (and optionally emailed).
 
 Everything is stored server-side, so an admin change applies on the next sign-in — no redeploy.
 
+## Quick start: enable a Reading test
+
+The student login page shows **Writing test** until at least one batch is configured as **Reading**.
+
+1. Sign in at `/admin` and open **Questions → Reading** to confirm the two built-in Academic Reading tests (or import your own `.json` test).
+2. Open **Batches & portal**, add a new batch (or switch an existing batch's **Test type** dropdown to **Reading**), choose the Reading test paper, and set the duration (default `60` minutes) and optional open/close times.
+3. Open **Students**, assign one or more students to that Reading batch, and click **Save settings**.
+4. When those students sign in at `/` (or `/?site=<slug>`), they see the Academic Reading instructions screen and test automatically.
+
 ## What the administrator controls
 
-- **Batches** — each batch has a name, a test type (**Writing** or **Reading**), an opening time, a closing time, a duration and its assigned paper (Task 1 + Task 2 for Writing, or a 3-passage test for Reading). A student can only sign in while their batch window is open; the countdown is shown before it opens.
+- **Batches & portal** — responsive batch cards with name, test type (**Writing** or **Reading**), duration, opening time, closing time and assigned paper (Task 1 + Task 2 for Writing, or one Reading test for Reading). Students can only sign in while their batch window is open; a countdown is shown before it opens.
 - **Question bank** —
-  - **Writing:** any number of saved Task 1 questions (with an optional chart image) and Task 2 questions. Chart images are regenerated from `tools/make-charts.py`.
-  - **Reading (Academic):** ships with two built-in Cambridge-style Academic Reading practice tests (original passages, 3 passages / 40 questions each, covering True/False/Not Given, Yes/No/Not Given, Multiple Choice single & multi-select, Matching Headings / Information / Features / Sentence Endings, and Note / Summary / Table Completion). Administrators can edit, duplicate, export, or import additional tests as `.json` (including their own personal Cambridge tests) right in the **Questions → Reading** tab.
+  - **Writing:** any number of saved Task 1 questions (with an optional chart image) and Task 2 questions. Chart images can be regenerated from `tools/make-charts.py`.
+  - **Reading (Academic):** ships with two built-in Cambridge-style Academic Reading practice tests (original passages, 3 passages / 40 questions each, ~20–22 KB per test):
+    - *Academic Reading — Practice Test 1* (`cam-academic-1`): Stepwells (T/F/NG, Notes completion), Urban Rewilding (Matching information, Matching features, Summary completion), Digital Preservation (MCQ, Y/N/NG, Matching sentence endings)
+    - *Academic Reading — Practice Test 2* (`cam-academic-2`): John Harrison & Longitude (Table completion, T/F/NG), Sleep & Memory (Matching headings, Multi-select MCQ, Summary completion), Mapping the Deep Ocean Floor (MCQ, Y/N/NG, Word-bank summary completion)
+    - Admins can edit JSON, duplicate, export, remove, or import additional tests from a `.json` file (up to 25 Reading tests per site, 1–5 passages per test, question numbers `1–100`).
 - **Students** — ID, name, candidate number, batch and password. Passwords are hashed on the server and cannot be read back; an admin can set a new one at any time.
-- **Submissions** — filterable inbox (**All / Writing / Reading**). Writing entries open the answer-sheet PDF; Reading entries show the auto-checked raw score, estimated Academic band, per-passage breakdown, an interactive Q1–40 results dialog (with *Incorrect only* filter), and a printable report link.
-- **Evaluation email (optional)** — evaluator address plus the site's own EmailJS service, template and keys.
-- **Your site** — test title, site name, student link, and an optional toggle to show or hide the auto-checked Reading score to candidates immediately after submission (hidden by default so results go exclusively to the administrator).
+- **Submissions** — filterable inbox (**All / Writing / Reading**).
+  - **Writing:** opens the stored answer-sheet PDF.
+  - **Reading:** shows the auto-checked raw score, estimated Academic band, per-passage breakdown, an interactive Q1–40 **View results** dialog (with an **Incorrect only** filter), and a **Printable** report link.
+- **Settings** — test title, site name, student link, admin password rotation, optional **Show auto-checked Reading score & band to candidates immediately after submission** toggle (off by default so results go exclusively to the administrator), and optional EmailJS delivery settings.
 
 ## Architecture
 
@@ -34,33 +47,99 @@ runtime dependencies. The same code runs on Netlify (primary) and Vercel.
 
 | Path | Purpose |
 | --- | --- |
-| `GET /api/config?site=` | title, enabled test types and whether any batch window is open for that site |
+| `GET /api/config?site=` | title, enabled test types (`hasWriting`, `hasReading`) and whether any batch window is open |
 | `POST /api/login` | site + student ID + password → session, sanitized batch paper (no Reading answer keys), or window times |
 | `POST /api/session` | re-checks a saved session on page load against the batch window |
-| `POST /api/start` | called after the intro / instructions; issues the real deadline (capped by the batch close time) |
+| `POST /api/start` | called after the intro video / Reading instructions; issues the real deadline (capped by the batch close time) |
 | `POST /api/submit` | validates the session; stores Writing PDF or auto-grades Reading answers & stores report; updates inbox; optionally emails evaluator |
 | `GET /api/file?id=` | returns a stored Writing answer-sheet PDF |
-| `GET /api/report?id=` | returns a stored auto-checked Reading report (printable HTML, or JSON with `&format=json`) |
+| `GET /api/report?id=` | returns a stored auto-checked Reading report (printable HTML, or `{ report }` JSON with `&format=json`) |
 | `POST /api/admin/signup` | creates a site and its first administrator → token |
 | `POST /api/admin/login` | email + password → token |
 | `POST /api/admin/logout` | invalidates the token |
 | `POST /api/admin/config` | full settings for the console (bearer token in the body) |
-| `POST /api/admin/save` | saves settings (bearer token in the body) |
+| `POST /api/admin/save` | validates and saves settings (bearer token in the body) |
 
 - **Tenants:** every site stores its own settings under `config:<slug>`, and its students, question bank (Writing + Reading), batches and inbox live inside that record. Admin accounts are `admin:<email>`; tokens are `adminsession:<token>` and last seven days. The original single-site settings under `config` are mirrored for backwards compatibility with the older Vercel deployment.
 - **Storage:** Upstash Redis via its REST API, so the store is independent of the host. In local development it falls back to `.data/kv/`, `.data/config.json`, `.data/sheets/`, `.data/reports/` and in-memory sessions.
-- **Writing PDF:** built in the candidate's browser with jsPDF and posted as base64.
-- **Reading auto-grading:** performed strictly on the server against a session-scoped snapshot of the test's answer key (`api/_reading.js`), so answer keys are never sent to candidates and mid-exam bank edits do not affect in-progress tests. Reports are stored for 30 days.
+- **Writing PDF:** built in the candidate's browser with jsPDF and posted as base64. Includes candidate details, both prompts (with Task 1 chart as JPEG) and answers with word counts, plus an examiner assessment page with criteria tables (TA/TR, CC, LR, GRA, bands 4–9), task and overall band boxes, a three-column evaluation box (strengths, areas to improve, next steps), signature and date.
+- **Reading auto-grading:** performed strictly on the server (`api/_reading.js`) against a snapshot of the test's answer key saved in the server-side session at login time, so answer keys are never sent to candidates and mid-exam bank edits do not affect in-progress tests. Reports are stored for 30 days.
 - **Email:** optional, sent from the server only, with the site's own EmailJS keys. EmailJS attachments are a paid feature, so the server keeps the PDF / report for 30 days and passes `{{pdf_url}}` / `{{report_url}}` instead.
+
+### Auto-grading rules & band conversion
+
+- `tfng` / `ynng`: case-insensitive; accepts `T`/`F`/`NG`, `Y`/`N`/`NG`, `NOT-GIVEN`, `NOTGIVEN`, and trailing punctuation.
+- `mcq` / `matching`: case-insensitive, trimmed match (handles `iii` or `III`, `a` or `A`).
+- `mcq_multi`: order-independent; duplicate selections count only once (e.g., if the key is `["B", "D"]`, selecting `D, B` earns 2 marks and selecting `B, B` earns 1 mark).
+- `gap_fill` / `short_answer`: case-insensitive, normalizes smart quotes and whitespace, strips edge punctuation; `answer` may be a string or an array of accepted variants (e.g., `["two thousand", "2000", "2,000"]`).
+
+Estimated **Academic Reading band score** (`rawToAcademicBand` in `api/_reading.js`, scaled to 40 if a custom test has a different question count):
+
+| Raw score (/40) | Band | Raw score (/40) | Band |
+| --- | --- | --- | --- |
+| 39–40 | 9.0 | 15–18 | 5.0 |
+| 37–38 | 8.5 | 13–14 | 4.5 |
+| 35–36 | 8.0 | 10–12 | 4.0 |
+| 33–34 | 7.5 | 8–9 | 3.5 |
+| 30–32 | 7.0 | 6–7 | 3.0 |
+| 27–29 | 6.5 | 4–5 | 2.5 |
+| 23–26 | 6.0 | 3 | 2.0 |
+| 19–22 | 5.5 | 2 / 1 / 0 | 1.5 / 1.0 / 0.0 |
 
 ## Reading JSON format
 
-Custom Reading tests imported via **Admin → Questions → Reading** use:
+Custom Reading tests imported via **Admin → Questions → Reading** (paste in editor or upload `.json`) follow this structure. Supported group `type` values: `tfng`, `ynng`, `mcq`, `mcq_multi`, `matching`, `gap_fill`, and `short_answer`.
 
-- `title`, `source` (optional), `passages` (array of 3 passages for Academic)
-- Each passage: `part` (`1`–`3`), `label` (`"Passage 1"`), `title`, `subtitle` (optional), `paragraphs` (`[{ label: "A", text: "..." }]`), `groups`
-- Supported group `type` values: `tfng`, `ynng`, `mcq`, `mcq_multi`, `matching`, `gap_fill` (inline `{{num}}` placeholders in `blocks[].lines` or `blocks[].table`), and `short_answer`.
-- Answer keys (`answer`) accept a string or an array of accepted alternatives (case-insensitive, trimmed). Multi-select (`mcq_multi`) accepts an array of letters regardless of order and deduplicates picks.
+```json
+{
+  "id": "custom-reading-1",
+  "title": "Academic Reading — Custom Test",
+  "source": "Personal Practice Set",
+  "passages": [
+    {
+      "part": 1,
+      "label": "Passage 1",
+      "title": "Passage Title",
+      "subtitle": "Optional subtitle",
+      "paragraphs": [
+        { "label": "A", "text": "Paragraph A text..." },
+        { "label": "B", "text": "Paragraph B text..." }
+      ],
+      "groups": [
+        {
+          "id": "p1-g1",
+          "type": "tfng",
+          "range": "1–2",
+          "title": "Questions 1–2",
+          "instructions": "Choose TRUE, FALSE or NOT GIVEN.",
+          "items": [
+            { "num": 1, "text": "Statement one.", "answer": "TRUE" },
+            { "num": 2, "text": "Statement two.", "answer": "NOT GIVEN" }
+          ]
+        },
+        {
+          "id": "p1-g2",
+          "type": "gap_fill",
+          "range": "3–4",
+          "title": "Questions 3–4",
+          "instructions": "Write ONE WORD ONLY from the passage.",
+          "blocks": [
+            { "heading": "Summary", "lines": ["First blank: {{3}}. Second: {{4}}."] }
+          ],
+          "items": [
+            { "num": 3, "answer": "example" },
+            { "num": 4, "answer": ["colour", "color"] }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- For `gap_fill` tables, replace `lines` with `"table": { "headers": ["Col 1", "Col 2"], "rows": [["Row 1", "{{5}}"]] }`.
+- For `mcq_multi`, set `"numbers": [20, 21]`, `"pick": 2`, `"prompt": "..."`, `"options": [...]`, and `"answer": ["B", "D"]` (no `items` array needed).
+- For `matching`, provide group-level `"optionsLabel"` and `"options": [{ "value": "A", "text": "..." }]`, plus `"items": [{ "num": 14, "text": "...", "answer": "C" }]`.
 
 ## Deploy to Netlify
 
@@ -126,6 +205,9 @@ pip install --user edge-tts      # once
 python3 tools/make-intro.py      # rewrites assets/intro.mp4
 ```
 
+The script requires `ffmpeg`, Pillow and a network connection for the voice. Edit the `SLIDES` list to change the
+wording; each slide carries its own narration and timing follows the audio.
+
 ## Local development
 
 ```sh
@@ -148,4 +230,5 @@ No install needed. Copy `.env.example` to `.env.local` for the EmailJS key. Loca
 - The student password is a gate, not real security. Admin passwords use scrypt and tokens are random and server-side, but this is still a practice-test tool, not a high-stakes exam platform.
 - Each site's settings are isolated; server-level EmailJS keys exist only for the original `default` site.
 - The answer-sheet PDF / Reading report link is the only credential for that file: anyone with the link (or forwarded email) can open it.
-- EmailJS free-plan limits apply. Very large custom reading banks could increase Redis value sizes; the built-in tests are compact (~30 KB each).
+- EmailJS free-plan limits apply. Very large custom reading banks could increase Redis value sizes; each built-in test is ~20–22 KB.
+
