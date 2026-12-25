@@ -1,4 +1,4 @@
-import { loadConfig, hash, findStudent, batchFor, paperFor, createSession, readBody, siteSlug, DEFAULT_SLUG } from './_lib.js';
+import { loadConfig, hash, findStudent, batchFor, paperFor, readingTestFor, createSession, readBody, siteSlug, DEFAULT_SLUG } from './_lib.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -32,8 +32,9 @@ export default async function handler(req, res) {
     }
 
     const paper = paperFor(config, batch);
-    const sessionId = await createSession({
+    const sessionData = {
       slug,
+      testType: paper.testType,
       studentId: student.id,
       name: student.name,
       number: student.number,
@@ -42,11 +43,22 @@ export default async function handler(req, res) {
       createdAt: now,
       started: false,
       submitted: false
-    });
+    };
+    if (paper.testType === 'reading') {
+      const fullTest = readingTestFor(config, batch.readingTestId);
+      if (!fullTest) {
+        return res.status(500).json({ error: 'No reading test is configured for this batch. Contact the administrator.' });
+      }
+      // Keep the answer-bearing snapshot strictly server-side so edits mid-exam don't affect grading.
+      sessionData.readingTestId = fullTest.id;
+      sessionData.readingTestKey = JSON.parse(JSON.stringify(fullTest));
+    }
+    const sessionId = await createSession(sessionData);
 
     res.status(200).json({
       sessionId,
       now,
+      testType: paper.testType,
       student: { id: student.id, name: student.name, number: student.number || '' },
       batch: { name: batch.name, closeAt: batch.closeAt || null },
       paper

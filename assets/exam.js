@@ -65,13 +65,28 @@
   }
 
   function hideScreens() {
-    for (const id of ['login', 'portal', 'intro', 'exam', 'done']) $(id).hidden = true;
+    for (const id of ['login', 'portal', 'intro', 'reading-intro', 'exam', 'reading-exam', 'done']) {
+      const el = $(id);
+      if (el) el.hidden = true;
+    }
   }
 
-  function showLogin() {
+  function showLogin(errMsg) {
     hideScreens();
     $('login').hidden = false;
+    if (errMsg) showLoginError(errMsg);
     $('cand-id').focus();
+  }
+
+  if (window.ReadingExam) {
+    window.ReadingExam.init({
+      api,
+      hideScreens,
+      showPortal,
+      showLogin,
+      saveSession: (next) => { ses = next; saveSession(); },
+      clearSession: () => { localStorage.removeItem(SESSION_KEY); ses = null; }
+    });
   }
 
   // ---------- boot ----------
@@ -79,7 +94,14 @@
     $('cand-id').focus();
     try {
       cfg = await api(`/api/config${siteQuery}`);
-      $('login-title').textContent = `${cfg.testTitle} · two writing tasks`;
+      const hasW = cfg.hasWriting !== false;
+      const hasR = Boolean(cfg.hasReading);
+      $('login-heading').textContent = hasR && hasW ? 'Mock test' : hasR ? 'Reading test' : 'Writing test';
+      $('login-title').textContent = hasR && hasW
+        ? `${cfg.testTitle} · Academic Writing & Reading`
+        : hasR
+          ? `${cfg.testTitle} · Academic Reading`
+          : `${cfg.testTitle} · two writing tasks`;
       const portal = cfg.portal || {};
       $('portal-state').textContent = portal.openNow
         ? 'The portal is open.'
@@ -101,9 +123,11 @@
           ses.startedAt = state.startedAt;
           ses.offset = state.now - Date.now();
           saveSession();
-          showExam();
+          if (ses.testType === 'reading' && window.ReadingExam) window.ReadingExam.showExam(ses);
+          else showExam();
         } else {
-          showIntro();
+          if (ses.testType === 'reading' && window.ReadingExam) window.ReadingExam.showIntro(ses);
+          else showIntro();
         }
       } catch (err) {
         localStorage.removeItem(SESSION_KEY);
@@ -132,24 +156,51 @@
     button.textContent = 'Checking…';
     try {
       const data = await api('/api/login', { site, id, password });
-      ses = {
-        sessionId: data.sessionId,
-        offset: data.now - Date.now(),
-        deadline: 0,
-        studentId: data.student.id,
-        name: data.student.name,
-        number: data.student.number || '',
-        batchName: data.paper.batchName,
-        taskTitle: data.paper.testTitle,
-        durationMinutes: data.paper.durationMinutes,
-        task1: data.paper.task1,
-        task2: data.paper.task2,
-        task1Image: data.paper.task1Image || '',
-        task: 1,
-        answers: { 1: '', 2: '' }
-      };
-      saveSession();
-      showIntro();
+      const testType = data.testType || data.paper?.testType || 'writing';
+      if (testType === 'reading' && window.ReadingExam) {
+        ses = {
+          sessionId: data.sessionId,
+          testType: 'reading',
+          offset: data.now - Date.now(),
+          deadline: 0,
+          studentId: data.student.id,
+          name: data.student.name,
+          number: data.student.number || '',
+          batchName: data.paper.batchName,
+          taskTitle: data.paper.testTitle,
+          readingTitle: data.paper.readingTitle,
+          questionCount: data.paper.questionCount || 40,
+          durationMinutes: data.paper.durationMinutes,
+          readingPaper: data.paper.readingPaper,
+          activePart: 0,
+          activeQ: 1,
+          answers: {},
+          flags: {},
+          highlights: {}
+        };
+        saveSession();
+        window.ReadingExam.showIntro(ses);
+      } else {
+        ses = {
+          sessionId: data.sessionId,
+          testType: 'writing',
+          offset: data.now - Date.now(),
+          deadline: 0,
+          studentId: data.student.id,
+          name: data.student.name,
+          number: data.student.number || '',
+          batchName: data.paper.batchName,
+          taskTitle: data.paper.testTitle,
+          durationMinutes: data.paper.durationMinutes,
+          task1: data.paper.task1,
+          task2: data.paper.task2,
+          task1Image: data.paper.task1Image || '',
+          task: 1,
+          answers: { 1: '', 2: '' }
+        };
+        saveSession();
+        showIntro();
+      }
     } catch (e2) {
       if (e2.data && (e2.data.opensAt || e2.data.closedAt)) {
         showPortal(e2.data);
@@ -390,6 +441,7 @@
     $('done-name').textContent = ses.name;
     $('done-mark').textContent = '✓';
     $('done-fallback').hidden = true;
+    if ($('done-score')) $('done-score').hidden = true;
     $('done-actions').hidden = false;
     note.textContent = auto ? 'Time is up — submitting your answers…' : 'Submitting your answers…';
     hideScreens();

@@ -2,6 +2,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  BUILT_IN_READING_TESTS,
+  cloneReadingTests,
+  validateReadingTest,
+  sanitizeReadingPaper,
+  countReadingQuestions
+} from './_reading.js';
 
 const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
@@ -37,25 +44,29 @@ const slugFromName = (value) => String(value ?? '').toLowerCase().replace(/[^a-z
 function defaults() {
   const task1 = { id: 'task1-default', title: 'International students 2005–2020', prompt: DEFAULT_TASK_1, image: '' };
   const task2 = { id: 'task2-default', title: 'University courses and employment', prompt: DEFAULT_TASK_2 };
+  const reading = cloneReadingTests(BUILT_IN_READING_TESTS);
   return {
-    testTitle: 'IELTS Academic Writing — Mock Test',
+    testTitle: 'IELTS Academic — Mock Test',
     siteName: '',
     evaluatorEmail: '',
     evaluatorName: '',
     emailServiceId: '',
     emailTemplateId: '',
     emailPublicKey: '',
+    showReadingScore: false,
     adminPasswordHash: '',
     inbox: [],
-    questionBank: { task1: [task1], task2: [task2] },
+    questionBank: { task1: [task1], task2: [task2], reading },
     batches: [{
       id: 'batch-default',
       name: 'Default batch',
+      testType: 'writing',
       openAt: null,
       closeAt: null,
       durationMinutes: 60,
       task1Id: task1.id,
-      task2Id: task2.id
+      task2Id: task2.id,
+      readingTestId: reading[0]?.id || ''
     }],
     students: []
   };
@@ -141,15 +152,24 @@ function migrateStored(stored) {
 function normalize(config) {
   const bank = config.questionBank || {};
   const base = defaults();
+  const reading = Array.isArray(bank.reading) && bank.reading.length ? bank.reading : base.questionBank.reading;
+  const fallbackReadingId = reading[0]?.id || '';
+  const rawBatches = Array.isArray(config.batches) && config.batches.length ? config.batches : base.batches;
   return {
     ...config,
     siteName: String(config.siteName || ''),
+    showReadingScore: Boolean(config.showReadingScore),
     inbox: Array.isArray(config.inbox) ? config.inbox.slice(0, 500) : [],
     questionBank: {
       task1: Array.isArray(bank.task1) ? bank.task1 : base.questionBank.task1,
-      task2: Array.isArray(bank.task2) ? bank.task2 : base.questionBank.task2
+      task2: Array.isArray(bank.task2) ? bank.task2 : base.questionBank.task2,
+      reading
     },
-    batches: Array.isArray(config.batches) && config.batches.length ? config.batches : base.batches,
+    batches: rawBatches.map((b) => ({
+      ...b,
+      testType: b.testType === 'reading' ? 'reading' : 'writing',
+      readingTestId: b.readingTestId || fallbackReadingId
+    })),
     students: Array.isArray(config.students) ? config.students : []
   };
 }
@@ -196,18 +216,23 @@ function cleanBatches(batches, bank) {
   if (!Array.isArray(batches) || !batches.length) throw new Error('Keep at least one batch.');
   const task1Ids = new Set(bank.task1.map((q) => q.id));
   const task2Ids = new Set(bank.task2.map((q) => q.id));
+  const readingIds = new Set((bank.reading || []).map((q) => q.id));
   return batches.slice(0, 50).map((b) => {
     const openAt = b.openAt ? Number(b.openAt) : null;
     const closeAt = b.closeAt ? Number(b.closeAt) : null;
     if (openAt && closeAt && closeAt <= openAt) throw new Error('A batch closes before it opens.');
+    const testType = b.testType === 'reading' ? 'reading' : 'writing';
+    const readingId = text(b.readingTestId, 40);
     return {
       id: text(b.id, 40) || newId(),
       name: text(b.name, 60) || 'Batch',
+      testType,
       openAt,
       closeAt,
       durationMinutes: clamp(b.durationMinutes, 1, 180, 60),
       task1Id: task1Ids.has(text(b.task1Id, 40)) ? text(b.task1Id, 40) : bank.task1[0]?.id || '',
-      task2Id: task2Ids.has(text(b.task2Id, 40)) ? text(b.task2Id, 40) : bank.task2[0]?.id || ''
+      task2Id: task2Ids.has(text(b.task2Id, 40)) ? text(b.task2Id, 40) : bank.task2[0]?.id || '',
+      readingTestId: readingIds.has(readingId) ? readingId : bank.reading?.[0]?.id || ''
     };
   });
 }
@@ -247,14 +272,27 @@ export async function saveConfig(patch, slug = DEFAULT_SLUG) {
   if (patch.emailTemplateId !== undefined) next.emailTemplateId = text(patch.emailTemplateId, 100);
   if (patch.emailPublicKey) next.emailPublicKey = text(patch.emailPublicKey, 120);
   if (patch.emailPrivateKey) next.emailPrivateKey = text(patch.emailPrivateKey, 200);
+  if (patch.showReadingScore !== undefined) next.showReadingScore = Boolean(patch.showReadingScore);
   if (patch.questionBank !== undefined) {
     const bank = patch.questionBank || {};
+    const readingRaw = Array.isArray(bank.reading) ? bank.reading : current.questionBank.reading;
+    const seenReadingIds = new Set();
+    const reading = readingRaw.slice(0, 25).map((t) => {
+      const clean = validateReadingTest(t, newId());
+      if (seenReadingIds.has(clean.id)) clean.id = newId();
+      seenReadingIds.add(clean.id);
+      return clean;
+    });
     next.questionBank = {
       task1: (Array.isArray(bank.task1) ? bank.task1 : []).slice(0, 100).map((q) => cleanQuestion(q, 'task1')),
-      task2: (Array.isArray(bank.task2) ? bank.task2 : []).slice(0, 100).map((q) => cleanQuestion(q, 'task2'))
+      task2: (Array.isArray(bank.task2) ? bank.task2 : []).slice(0, 100).map((q) => cleanQuestion(q, 'task2')),
+      reading
     };
     if (!next.questionBank.task1.length || !next.questionBank.task2.length) {
       throw new Error('Keep at least one Task 1 and one Task 2 question.');
+    }
+    if (!next.questionBank.reading.length) {
+      throw new Error('Keep at least one Reading test in the question bank.');
     }
   }
   if (patch.batches !== undefined) next.batches = cleanBatches(patch.batches, next.questionBank);
@@ -297,10 +335,30 @@ export function batchFor(config, batchId) {
   return (config.batches || []).find((b) => b.id === batchId) || config.batches[0];
 }
 
+export function readingTestFor(config, readingTestId) {
+  const list = config.questionBank?.reading || [];
+  return list.find((t) => t.id === readingTestId) || list[0] || null;
+}
+
 export function paperFor(config, batch) {
+  if (batch.testType === 'reading') {
+    const test = readingTestFor(config, batch.readingTestId);
+    return {
+      testType: 'reading',
+      batchName: batch.name,
+      testTitle: config.testTitle,
+      durationMinutes: batch.durationMinutes,
+      readingTestId: test?.id || '',
+      readingTitle: test?.title || 'IELTS Academic Reading',
+      readingSource: test?.source || '',
+      questionCount: countReadingQuestions(test),
+      readingPaper: test ? sanitizeReadingPaper(test) : null
+    };
+  }
   const task1 = config.questionBank.task1.find((q) => q.id === batch.task1Id) || config.questionBank.task1[0];
   const task2 = config.questionBank.task2.find((q) => q.id === batch.task2Id) || config.questionBank.task2[0];
   return {
+    testType: 'writing',
     batchName: batch.name,
     testTitle: config.testTitle,
     durationMinutes: batch.durationMinutes,
@@ -312,7 +370,7 @@ export function paperFor(config, batch) {
   };
 }
 
-// ---------- answer sheets ----------
+// ---------- answer sheets & reading reports ----------
 /* The emailed link is the only way in, so the id is the capability: 128 random bits. */
 export async function saveAnswerSheet(base64, name) {
   const id = crypto.randomBytes(16).toString('hex');
@@ -339,11 +397,39 @@ export async function readAnswerSheet(id) {
   }
 }
 
+export async function saveReadingReport(report) {
+  const id = crypto.randomBytes(16).toString('hex');
+  const doc = JSON.stringify({ ...report, id });
+  if (useKv) {
+    await kv(['SET', `report:${id}`, doc, 'EX', 60 * 60 * 24 * 30]);
+  } else {
+    fs.mkdirSync(path.join(LOCAL_DIR, 'reports'), { recursive: true });
+    fs.writeFileSync(path.join(LOCAL_DIR, 'reports', `${id}.json`), doc);
+  }
+  return id;
+}
+
+export async function readReadingReport(id) {
+  if (!/^[a-f0-9]{32}$/.test(String(id || ''))) return null;
+  if (useKv) {
+    const raw = await kv(['GET', `report:${id}`]);
+    return raw ? JSON.parse(raw) : null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(path.join(LOCAL_DIR, 'reports', `${id}.json`), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 // ---------- views ----------
 export function publicConfig(config) {
+  const batches = config.batches || [];
   return {
     testTitle: config.testTitle,
     siteName: config.siteName || '',
+    hasWriting: batches.some((b) => b.testType !== 'reading'),
+    hasReading: batches.some((b) => b.testType === 'reading'),
     portal: portalSummary(config),
     emailReady: emailReady(config)
   };
@@ -507,7 +593,7 @@ export function emailReady(config) {
 
 const words = (text) => (text && String(text).trim() ? String(text).trim().split(/\s+/).length : 0);
 
-export async function sendSubmissionEmail(config, session, answers, pdf) {
+async function sendEmailJs(config, templateParams) {
   if (!emailReady(config)) {
     return { ok: false, reason: 'Email delivery is not configured yet (EmailJS service ID, template ID or server key missing).' };
   }
@@ -515,7 +601,6 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
     return { ok: false, reason: 'No evaluator email address has been set by the administrator.' };
   }
 
-  const paper = session.paper || {};
   let res;
   try {
     res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
@@ -526,23 +611,7 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
         template_id: config.emailTemplateId,
         user_id: effectivePublicKey(config),
         accessToken: effectivePrivateKey(config),
-        template_params: {
-          to_email: config.evaluatorEmail,
-          evaluator_name: config.evaluatorName || '',
-          candidate_name: session.name,
-          candidate_number: session.number || session.studentId || '',
-          test_title: paper.testTitle || config.testTitle,
-          submitted_at: new Date().toLocaleString('en-GB'),
-          batch_name: paper.batchName || '',
-          task1_prompt: paper.task1 || '',
-          task2_prompt: paper.task2 || '',
-          task1_answer: answers[1] || '',
-          task2_answer: answers[2] || '',
-          task1_words: words(answers[1]),
-          task2_words: words(answers[2]),
-          pdf_name: pdf.name,
-          pdf_url: pdf.url || ''
-        }
+        template_params: templateParams
       })
     });
   } catch {
@@ -558,3 +627,60 @@ export async function sendSubmissionEmail(config, session, answers, pdf) {
   }
   return { ok: true };
 }
+
+export async function sendSubmissionEmail(config, session, answers, pdf) {
+  const paper = session.paper || {};
+  return sendEmailJs(config, {
+    to_email: config.evaluatorEmail,
+    evaluator_name: config.evaluatorName || '',
+    test_type: 'writing',
+    candidate_name: session.name,
+    candidate_number: session.number || session.studentId || '',
+    test_title: paper.testTitle || config.testTitle,
+    submitted_at: new Date().toLocaleString('en-GB'),
+    batch_name: paper.batchName || '',
+    task1_prompt: paper.task1 || '',
+    task2_prompt: paper.task2 || '',
+    task1_answer: answers[1] || '',
+    task2_answer: answers[2] || '',
+    task1_words: words(answers[1]),
+    task2_words: words(answers[2]),
+    pdf_name: pdf.name,
+    pdf_url: pdf.url || ''
+  });
+}
+
+export async function sendReadingSubmissionEmail(config, session, report, reportUrl) {
+  const paper = session.paper || {};
+  const breakdown = (report.passages || [])
+    .map((p) => `${p.label}: ${p.score}/${p.total}`)
+    .join(' · ');
+  const summaryLines = (report.items || [])
+    .map((it) => `Q${it.num}: ${it.studentAnswer || '(blank)'} — ${it.correct ? 'CORRECT' : `WRONG (key: ${it.expected})`}`)
+    .join('\n');
+
+  return sendEmailJs(config, {
+    to_email: config.evaluatorEmail,
+    evaluator_name: config.evaluatorName || '',
+    test_type: 'reading',
+    candidate_name: session.name,
+    candidate_number: session.number || session.studentId || '',
+    test_title: report.testTitle || paper.readingTitle || config.testTitle,
+    submitted_at: new Date(report.submittedAt || Date.now()).toLocaleString('en-GB'),
+    batch_name: paper.batchName || '',
+    reading_score: report.score,
+    reading_total: report.total,
+    reading_band: Number(report.band || 0).toFixed(1),
+    reading_breakdown: breakdown,
+    report_url: reportUrl || '',
+    // Populate existing writing-template variables so older EmailJS templates still show full results.
+    pdf_url: reportUrl || '',
+    task1_prompt: `Academic Reading Auto-Checked Score: ${report.score}/${report.total} (Estimated Band ${Number(report.band || 0).toFixed(1)})`,
+    task1_answer: `${breakdown}\n\n${summaryLines}`,
+    task1_words: report.score,
+    task2_prompt: '',
+    task2_answer: '',
+    task2_words: report.total
+  });
+}
+

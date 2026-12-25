@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IELTS Writing — Mock Test</title>
+<title>IELTS — Mock Test</title>
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
 <div id="login" class="screen">
   <div class="login-card">
     <div class="brand">IELTS<span>on computer</span></div>
-    <h1>Writing test</h1>
+    <h1 id="login-heading">Mock test</h1>
     <p class="muted small" id="login-title">Loading…</p>
     <form id="login-form" autocomplete="off">
       <label>Student ID
@@ -42,7 +42,7 @@
   </div>
 </div>
 
-<!-- ---------- intro video ---------- -->
+<!-- ---------- intro video (writing) ---------- -->
 <div id="intro" class="screen" hidden>
   <div class="intro-wrap">
     <video id="intro-video" src="assets/intro.mp4" playsinline preload="auto"></video>
@@ -54,7 +54,27 @@
   </div>
 </div>
 
-<!-- ---------- exam ---------- -->
+<!-- ---------- reading instructions ---------- -->
+<div id="reading-intro" class="screen" hidden>
+  <div class="login-card r-intro-card">
+    <div class="brand">IELTS<span>on computer</span></div>
+    <div class="r-intro-kicker">Academic Reading</div>
+    <h1 id="r-intro-title">Instructions to candidates</h1>
+    <p class="muted small" id="r-intro-meta"></p>
+    <ul class="r-intro-list">
+      <li>There are <strong>3 passages</strong> and <strong id="r-intro-qcount">40 questions</strong>.</li>
+      <li>You have <strong id="r-intro-mins">60 minutes</strong> to complete the test. Your clock starts when you click <em>Start reading test</em>.</li>
+      <li>Answer all questions. There is <strong>no penalty</strong> for incorrect answers.</li>
+      <li>Check your spelling and word limits carefully for gap-fill and note-completion items.</li>
+      <li>Select any text inside a passage to <strong>highlight</strong> it. You can also <strong>flag</strong> questions to review before submitting.</li>
+      <li>Drag the centre divider to resize the passage and question panes.</li>
+      <li>Your answers save automatically on every change and are sent to your administrator for automatic checking upon submission.</li>
+    </ul>
+    <button class="btn primary" id="r-start-btn" type="button">Start reading test</button>
+  </div>
+</div>
+
+<!-- ---------- writing exam ---------- -->
 <div id="exam" class="screen" hidden>
   <header class="topbar">
     <div class="brand">IELTS<span>on computer</span></div>
@@ -99,7 +119,65 @@
   </footer>
 </div>
 
-<!-- ---------- review dialog ---------- -->
+<!-- ---------- reading exam (CD-IELTS split view) ---------- -->
+<div id="reading-exam" class="screen" hidden>
+  <header class="topbar">
+    <div class="brand">IELTS<span>on computer</span></div>
+    <div class="cand" id="r-top-cand"></div>
+    <div class="r-controls" aria-label="Text size">
+      <button type="button" class="r-ctrl-btn" id="r-font-dec" title="Smaller text">A−</button>
+      <button type="button" class="r-ctrl-btn" id="r-font-inc" title="Larger text">A+</button>
+    </div>
+    <div class="timer" id="r-timer">
+      <span class="tlabel">Time remaining</span>
+      <span id="r-clock">60:00</span>
+    </div>
+  </header>
+
+  <div class="r-part-banner">
+    <div class="r-part-info">
+      <strong id="r-part-label">Part 1</strong>
+      <span id="r-part-desc" class="muted">Read the text and answer questions 1–13.</span>
+    </div>
+    <div class="r-banner-actions">
+      <button class="btn ghost r-mini-btn" id="r-highlight-btn" type="button" title="Select text in the passage, then click Highlight">Highlight</button>
+      <button class="btn ghost r-mini-btn" id="r-clear-hl-btn" type="button" title="Clear highlights in this passage">Clear highlights</button>
+      <span class="muted small r-saved" id="r-saved">Saved</span>
+    </div>
+  </div>
+
+  <main class="r-workspace" id="r-workspace">
+    <section class="r-pane r-passage-pane" id="r-passage-pane">
+      <div class="r-passage-scroll" id="r-passage-body"></div>
+    </section>
+    <div class="r-splitter" id="r-splitter" role="separator" aria-orientation="vertical" aria-label="Resize panes" title="Drag to resize · Double-click to reset">
+      <span></span>
+    </div>
+    <section class="r-pane r-questions-pane" id="r-questions-pane">
+      <div class="r-questions-scroll" id="r-questions-body"></div>
+    </section>
+  </main>
+
+  <footer class="r-bottombar">
+    <div class="r-nav-parts" id="r-part-tabs"></div>
+    <div class="r-nav-numbers" id="r-q-nav"></div>
+    <div class="r-nav-actions">
+      <div class="r-arrows">
+        <button class="r-arrow-btn" id="r-prev-q" type="button" title="Previous question" aria-label="Previous question">‹</button>
+        <button class="r-arrow-btn" id="r-next-q" type="button" title="Next question" aria-label="Next question">›</button>
+      </div>
+      <button class="btn ghost r-mini-btn" id="r-review-btn" type="button">Review</button>
+      <button class="btn primary r-mini-btn" id="r-submit-btn" type="button">Submit</button>
+    </div>
+  </footer>
+</div>
+
+<!-- ---------- reading selection highlight popover ---------- -->
+<div id="r-hl-popover" class="r-hl-popover" hidden>
+  <button type="button" id="r-hl-add">Highlight</button>
+</div>
+
+<!-- ---------- writing review dialog ---------- -->
 <dialog id="review-dialog">
   <div class="dialog-head">
     <h2>Review your answers</h2>
@@ -113,6 +191,20 @@
   </div>
 </dialog>
 
+<!-- ---------- reading review dialog ---------- -->
+<dialog id="r-review-dialog">
+  <div class="dialog-head">
+    <h2>Review your reading answers</h2>
+    <button class="btn ghost" type="button" id="r-close-review">Close</button>
+  </div>
+  <div class="dialog-body" id="r-review-body"></div>
+  <div class="dialog-foot">
+    <span class="muted small" id="r-review-note">Click any question number to jump back to it. You cannot edit after submission.</span>
+    <button class="btn ghost" type="button" id="r-cancel-review">Back to test</button>
+    <button class="btn primary" type="button" id="r-confirm-submit">Submit test</button>
+  </div>
+</dialog>
+
 <!-- ---------- done ---------- -->
 <div id="done" class="screen" hidden>
   <div class="done-card">
@@ -120,6 +212,7 @@
     <h1>Exam completed</h1>
     <p class="done-lead">Congratulations, <span id="done-name"></span>.</p>
     <p class="muted" id="done-note">Submitting your answers…</p>
+    <div class="done-score" id="done-score" hidden></div>
     <div class="done-actions" id="done-actions">
       <a class="btn primary" href="index.html">Finish</a>
     </div>
@@ -130,6 +223,7 @@
   </div>
 </div>
 
+<script src="assets/reading.js"></script>
 <script src="assets/exam.js"></script>
 </body>
 </html>

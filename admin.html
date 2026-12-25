@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IELTS Writing — Administrator</title>
+<title>IELTS — Administrator</title>
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -81,10 +81,17 @@
     <!-- ---------- inbox ---------- -->
     <section class="admin-panel" data-panel="inbox">
       <div class="card">
-        <h2>Submissions</h2>
-        <p class="hint" style="margin:-8px 0 16px">
-          Every submitted test appears here with its answer sheet. Email to the evaluator is optional —
-          open a sheet straight from this list.
+        <div class="card-head-row">
+          <h2>Submissions</h2>
+          <div class="filter-pills" id="inbox-filters">
+            <button type="button" class="active" data-filter="all">All</button>
+            <button type="button" data-filter="writing">Writing</button>
+            <button type="button" data-filter="reading">Reading</button>
+          </div>
+        </div>
+        <p class="hint" style="margin:-6px 0 16px">
+          Reading tests are checked automatically on submission with raw scores and Academic bands.
+          Writing tests arrive as printable answer-sheet PDFs.
         </p>
         <div class="inbox-list" id="inbox-list"></div>
       </div>
@@ -93,20 +100,42 @@
     <!-- ---------- questions ---------- -->
     <section class="admin-panel" data-panel="questions" hidden>
       <div class="card">
-        <h2>Question bank</h2>
-        <p class="hint" style="margin:-8px 0 16px">
-          Every saved question can be given to any batch. Task 1 questions can carry a chart image.
-        </p>
-        <div class="bank-grid">
-          <div>
-            <h3>Writing Task 1</h3>
-            <div id="bank-task1"></div>
-            <button class="btn ghost" id="add-task1" type="button">Add Task 1 question</button>
+        <div class="card-head-row">
+          <h2>Question bank</h2>
+          <div class="filter-pills" id="bank-subtabs">
+            <button type="button" class="active" data-bank="writing">Writing</button>
+            <button type="button" data-bank="reading">Reading</button>
           </div>
-          <div>
-            <h3>Writing Task 2</h3>
-            <div id="bank-task2"></div>
-            <button class="btn ghost" id="add-task2" type="button">Add Task 2 question</button>
+        </div>
+
+        <div id="bank-writing-pane">
+          <p class="hint" style="margin:-6px 0 16px">
+            Every saved question can be given to any Writing batch. Task 1 questions can carry a chart image.
+          </p>
+          <div class="bank-grid">
+            <div>
+              <h3>Writing Task 1</h3>
+              <div id="bank-task1"></div>
+              <button class="btn ghost" id="add-task1" type="button">Add Task 1 question</button>
+            </div>
+            <div>
+              <h3>Writing Task 2</h3>
+              <div id="bank-task2"></div>
+              <button class="btn ghost" id="add-task2" type="button">Add Task 2 question</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="bank-reading-pane" hidden>
+          <p class="hint" style="margin:-6px 0 14px">
+            Full 3-passage Academic Reading tests (40 questions each) with answer keys stored strictly on the server.
+            Edit, export, or import additional tests as JSON (including your own personal Cambridge practice tests).
+          </p>
+          <div id="bank-reading-list" class="r-bank-list"></div>
+          <div class="r-bank-actions">
+            <button class="btn ghost" id="add-reading" type="button">Import / add reading test (JSON)</button>
+            <input type="file" id="import-reading-file" accept="application/json,.json" hidden>
+            <button class="btn ghost" id="import-reading-btn" type="button">Import from .json file</button>
           </div>
         </div>
       </div>
@@ -117,17 +146,10 @@
       <div class="card">
         <h2>Batches &amp; portal windows</h2>
         <p class="hint" style="margin:-8px 0 14px">
-          A batch is a group of students with its own opening time, closing time, duration and paper.
+          Each batch chooses either a <strong>Writing</strong> or <strong>Reading</strong> paper, plus its own opening time, closing time and duration.
           Leave a time empty for “no limit”.
         </p>
-        <div style="overflow-x:auto">
-          <table class="admin-table">
-            <thead>
-              <tr><th>Batch</th><th>Opens</th><th>Closes</th><th>Minutes</th><th>Task 1</th><th>Task 2</th><th></th></tr>
-            </thead>
-            <tbody id="batches-body"></tbody>
-          </table>
-        </div>
+        <div id="batches-list" class="batches-list"></div>
         <button class="btn ghost" id="add-batch" type="button">Add batch</button>
       </div>
     </section>
@@ -169,7 +191,14 @@
             <input id="site-link" readonly>
             <button class="btn ghost" id="copy-link" type="button">Copy</button>
           </div>
-          <div class="hint">Give this link to your candidates. It decides which site's students and questions they see.</div>
+          <div class="hint">Give this link to your candidates. Their batch decides whether they take Writing or Reading.</div>
+        </div>
+        <div class="field" style="margin-top:16px">
+          <label class="check-row">
+            <input type="checkbox" id="f-show-reading-score">
+            <span>Show auto-checked Reading score &amp; band to candidates immediately after submission</span>
+          </label>
+          <div class="hint">Leave unchecked to send Reading results exclusively to the administrator Submissions tab (and email if configured).</div>
         </div>
       </div>
 
@@ -224,11 +253,13 @@
           </div>
         </div>
         <p class="hint" style="margin:0">
-          Template variables: <code>to_email</code>, <code>candidate_name</code>, <code>candidate_number</code>,
+          Writing variables: <code>to_email</code>, <code>candidate_name</code>, <code>candidate_number</code>,
           <code>batch_name</code>, <code>test_title</code>, <code>submitted_at</code>, <code>task1_prompt</code>,
           <code>task1_answer</code>, <code>task1_words</code>, <code>task2_prompt</code>, <code>task2_answer</code>,
           <code>task2_words</code>, <code>pdf_name</code>, <code>pdf_url</code>.
-          Link the PDF with <code>{{pdf_url}}</code> — EmailJS attachments are a paid feature.
+          <br>
+          Reading variables: <code>test_type</code>, <code>reading_score</code>, <code>reading_total</code>,
+          <code>reading_band</code>, <code>reading_breakdown</code>, <code>report_url</code> (also mapped to <code>pdf_url</code> and <code>task1_*</code> for existing templates).
         </p>
         <p class="hint" id="email-state" style="margin:10px 0 0"></p>
       </div>
@@ -241,10 +272,47 @@
 
     <p class="hint" style="margin-top:14px">
       Settings are stored on the server and apply to every candidate immediately — no redeploy needed.
-      A candidate already in a test keeps the paper they started with.
+      A candidate already in a test keeps the paper and answer key they started with.
     </p>
   </div>
 </div>
+
+<!-- ---------- reading report viewer dialog ---------- -->
+<dialog id="reading-report-dialog" class="wide-dialog">
+  <div class="dialog-head">
+    <h2 id="rr-title">Reading Results</h2>
+    <div style="display:flex;gap:8px;align-items:center">
+      <div class="filter-pills" id="rr-filters">
+        <button type="button" class="active" data-rr-filter="all">All</button>
+        <button type="button" data-rr-filter="wrong">Incorrect only</button>
+      </div>
+      <a class="btn ghost" id="rr-print-link" href="#" target="_blank" rel="noopener">Printable report</a>
+      <button class="btn ghost" type="button" id="rr-close">Close</button>
+    </div>
+  </div>
+  <div class="dialog-body" id="rr-body"></div>
+</dialog>
+
+<!-- ---------- reading JSON editor dialog ---------- -->
+<dialog id="reading-editor-dialog" class="wide-dialog">
+  <div class="dialog-head">
+    <h2 id="re-title">Edit Reading Test (JSON)</h2>
+    <button class="btn ghost" type="button" id="re-close">Close</button>
+  </div>
+  <div class="dialog-body">
+    <p class="hint" style="margin:12px 0 8px">
+      Supported question types: <code>tfng</code>, <code>ynng</code>, <code>mcq</code>, <code>mcq_multi</code>,
+      <code>matching</code>, <code>gap_fill</code> (use <code>{{num}}</code> placeholders), and <code>short_answer</code>.
+      Remember to click <strong>Save settings</strong> on the main page after applying changes.
+    </p>
+    <textarea id="re-json" class="re-textarea" spellcheck="false"></textarea>
+    <p class="err" id="re-err" hidden></p>
+  </div>
+  <div class="dialog-foot">
+    <button class="btn ghost" type="button" id="re-cancel">Cancel</button>
+    <button class="btn primary" type="button" id="re-apply">Apply to question bank</button>
+  </div>
+</dialog>
 
 <script src="assets/admin.js"></script>
 </body>

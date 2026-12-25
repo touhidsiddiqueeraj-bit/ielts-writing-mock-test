@@ -7,6 +7,7 @@ const routes = {
   start: () => import('../../api/start.js'),
   submit: () => import('../../api/submit.js'),
   file: () => import('../../api/file.js'),
+  report: () => import('../../api/report.js'),
   'admin/config': () => import('../../api/admin/config.js'),
   'admin/save': () => import('../../api/admin/save.js'),
   'admin/login': () => import('../../api/admin/login.js'),
