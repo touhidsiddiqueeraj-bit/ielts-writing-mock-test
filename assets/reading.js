@@ -65,19 +65,27 @@
   }
 
   // ---------- intro ----------
+  function formatDuration(mins) {
+    const m = Number(mins) || 60;
+    if (m === 60) return '1 hour';
+    if (m > 60 && m % 60 === 0) return `${m / 60} hours`;
+    if (m > 60) return `${Math.floor(m / 60)} hr ${m % 60} min`;
+    return `${m} minutes`;
+  }
+
   function showIntro(session) {
     ses = session;
     ctx.hideScreens();
     $('reading-intro').hidden = false;
     starting = false;
-    const paper = ses.readingPaper || {};
+    const pCount = (ses.readingPaper?.passages || []).length || 3;
     const qCount = allQuestions().length || ses.questionCount || 40;
-    $('r-intro-title').textContent = ses.readingTitle || 'IELTS Academic Reading';
-    $('r-intro-meta').textContent = [ses.batchName, paper.source].filter(Boolean).join(' · ');
-    $('r-intro-qcount').textContent = `${qCount} questions`;
-    $('r-intro-mins').textContent = `${ses.durationMinutes || 60} minutes`;
+    $('r-intro-title').textContent = 'Academic Reading';
+    $('r-intro-pcount').textContent = `${pCount} ${pCount === 1 ? 'passage' : 'passages'}`;
+    $('r-intro-qcount').textContent = `${qCount} ${qCount === 1 ? 'question' : 'questions'}`;
+    $('r-intro-mins').textContent = formatDuration(ses.durationMinutes || 60);
     $('r-start-btn').disabled = false;
-    $('r-start-btn').textContent = 'Start reading test';
+    $('r-start-btn').textContent = 'Start test';
   }
 
   async function beginTest() {
@@ -95,7 +103,7 @@
       showExam(ses);
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = 'Start reading test';
+      btn.textContent = 'Start test';
       starting = false;
       if (err.status === 404 || err.status === 409) {
         ctx.clearSession();

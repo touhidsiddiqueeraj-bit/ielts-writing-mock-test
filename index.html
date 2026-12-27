@@ -58,19 +58,13 @@
 <div id="reading-intro" class="screen" hidden>
   <div class="login-card r-intro-card">
     <div class="brand">IELTS<span>on computer</span></div>
-    <div class="r-intro-kicker">Academic Reading</div>
-    <h1 id="r-intro-title">Instructions to candidates</h1>
-    <p class="muted small" id="r-intro-meta"></p>
-    <ul class="r-intro-list">
-      <li>There are <strong>3 passages</strong> and <strong id="r-intro-qcount">40 questions</strong>.</li>
-      <li>You have <strong id="r-intro-mins">60 minutes</strong> to complete the test. Your clock starts when you click <em>Start reading test</em>.</li>
-      <li>Answer all questions. There is <strong>no penalty</strong> for incorrect answers.</li>
-      <li>Check your spelling and word limits carefully for gap-fill and note-completion items.</li>
-      <li>Select any text inside a passage to <strong>highlight</strong> it. You can also <strong>flag</strong> questions to review before submitting.</li>
-      <li>Drag the centre divider to resize the passage and question panes.</li>
-      <li>Your answers save automatically on every change and are sent to your administrator for automatic checking upon submission.</li>
+    <h1 id="r-intro-title">Academic Reading</h1>
+    <ul class="r-intro-basics">
+      <li><strong id="r-intro-pcount">3 passages</strong></li>
+      <li><strong id="r-intro-qcount">40 questions</strong></li>
+      <li><strong id="r-intro-mins">1 hour</strong></li>
     </ul>
-    <button class="btn primary" id="r-start-btn" type="button">Start reading test</button>
+    <button class="btn primary" id="r-start-btn" type="button">Start test</button>
   </div>
 </div>
 
@@ -83,6 +77,7 @@
       <span class="tlabel">Time remaining</span>
       <span id="clock">60:00</span>
     </div>
+    <button class="btn primary top-submit" id="submit" type="button">Submit</button>
   </header>
 
   <div class="toolbar">
@@ -114,7 +109,6 @@
     <div class="foot-right">
       <span class="muted small" id="saved">Answers are saved automatically</span>
       <button class="btn ghost" id="review" type="button">Review answers</button>
-      <button class="btn primary" id="submit" type="button">Submit</button>
     </div>
   </footer>
 </div>
@@ -132,6 +126,7 @@
       <span class="tlabel">Time remaining</span>
       <span id="r-clock">60:00</span>
     </div>
+    <button class="btn primary top-submit" id="r-submit-btn" type="button">Submit</button>
   </header>
 
   <div class="r-part-banner">
@@ -167,7 +162,6 @@
         <button class="r-arrow-btn" id="r-next-q" type="button" title="Next question" aria-label="Next question">›</button>
       </div>
       <button class="btn ghost r-mini-btn" id="r-review-btn" type="button">Review</button>
-      <button class="btn primary r-mini-btn" id="r-submit-btn" type="button">Submit</button>
     </div>
   </footer>
 </div>
