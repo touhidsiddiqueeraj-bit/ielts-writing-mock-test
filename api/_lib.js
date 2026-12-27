@@ -456,6 +456,8 @@ const effectivePublicKey = (config) => config.emailPublicKey || (config.slug ===
 export function adminConfig(config, meta = {}) {
   const { adminPasswordHash, emailPrivateKey, ...rest } = config;
   const status = emailStatus(config);
+  const currentIds = new Set((config.questionBank?.reading || []).map((t) => t.id));
+  const missingBuiltInReading = BUILT_IN_READING_TESTS.filter((t) => !currentIds.has(t.id)).length;
   return {
     ...rest,
     slug: meta.slug || DEFAULT_SLUG,
@@ -466,6 +468,7 @@ export function adminConfig(config, meta = {}) {
     privateKeySet: Boolean(effectivePrivateKey(config)),
     emailReady: status.ready,
     emailMissing: status.missing,
+    missingBuiltInReading,
     storage: useKv ? 'redis' : process.env.VERCEL ? 'none' : 'file'
   };
 }

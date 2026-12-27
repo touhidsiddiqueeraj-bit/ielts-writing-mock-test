@@ -325,7 +325,7 @@
       <tr class="${it.correct ? 'ok' : 'bad'}">
         <td class="num">${it.num}</td>
         <td>P${it.part}</td>
-        <td>${esc(it.prompt || '')}</td>
+        <td>${esc(it.prompt || '')}${it.evidence ? `<div class="rr-ev">Evidence: “${esc(it.evidence)}”</div>` : ''}</td>
         <td>${it.studentAnswer ? esc(it.studentAnswer) : '<span class="muted">(blank)</span>'}</td>
         <td>${esc(it.expected)}</td>
         <td class="mark">${it.correct ? '✓ Correct' : '✗ Wrong'}</td>
@@ -617,6 +617,12 @@
           </div>
         </div>`;
     }).join('');
+    const btn = $('load-builtin-reading');
+    if (btn) {
+      const missing = Number(cfg?.missingBuiltInReading || 0);
+      btn.hidden = missing <= 0;
+      btn.textContent = missing === 1 ? 'Load 1 new built-in test' : `Load ${missing} new built-in tests`;
+    }
   }
 
   function openReadingEditor(index, initialObj) {
@@ -716,6 +722,30 @@
       openReadingEditor(-1, parsed);
     } catch (err) {
       message(`Import failed: ${err.message}`, true);
+    }
+  });
+
+  $('load-builtin-reading')?.addEventListener('click', async () => {
+    const btn = $('load-builtin-reading');
+    btn.disabled = true;
+    try {
+      const data = await api('/api/admin/config', { token, includeBuiltInReading: true });
+      const list = data.builtInReading || [];
+      const existingIds = new Set((model.bank.reading || []).map((t) => t.id));
+      const added = list.filter((t) => !existingIds.has(t.id));
+      if (!added.length) {
+        btn.hidden = true;
+        return message('All built-in reading tests are already in your bank.');
+      }
+      model.bank.reading.push(...added);
+      cfg.missingBuiltInReading = 0;
+      renderReadingBank();
+      renderBatches();
+      message(`Added ${added.length} built-in reading test${added.length === 1 ? '' : 's'} — click Save settings to keep them.`);
+    } catch (err) {
+      message(err.message, true);
+    } finally {
+      btn.disabled = false;
     }
   });
 

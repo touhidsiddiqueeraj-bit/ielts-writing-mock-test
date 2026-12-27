@@ -32,10 +32,12 @@ export function sanitizeReadingPaper(test) {
     for (const g of p.groups || []) {
       delete g.answer;
       delete g.explanation;
+      delete g.evidence;
       if (Array.isArray(g.items)) {
         for (const item of g.items) {
           delete item.answer;
           delete item.explanation;
+          delete item.evidence;
         }
       }
     }
@@ -113,6 +115,7 @@ export function validateReadingTest(raw, fallbackId) {
         next.numbers = numbers;
         next.prompt = String(g.prompt || '').trim().slice(0, 1000);
         next.answer = g.answer.map((a) => String(a).trim().toUpperCase());
+        if (g.evidence) next.evidence = String(g.evidence).trim().slice(0, 600);
         return next;
       }
 
@@ -149,6 +152,7 @@ export function validateReadingTest(raw, fallbackId) {
         }
         const out = { num, answer };
         if (item.text !== undefined) out.text = String(item.text).trim().slice(0, 800);
+        if (item.evidence) out.evidence = String(item.evidence).trim().slice(0, 600);
         if (Array.isArray(item.options)) {
           out.options = item.options.map((o) => ({
             value: String(o?.value ?? '').trim().slice(0, 16),
@@ -160,7 +164,7 @@ export function validateReadingTest(raw, fallbackId) {
       return next;
     });
 
-    return {
+    const passage = {
       part: Number(p.part) || pIdx + 1,
       label: String(p.label || `Passage ${pIdx + 1}`).trim().slice(0, 40),
       title: pTitle,
@@ -168,6 +172,22 @@ export function validateReadingTest(raw, fallbackId) {
       paragraphs,
       groups
     };
+    if (p.attribution && typeof p.attribution === 'object') {
+      const a = p.attribution;
+      const rawUrl = String(a.url || '').trim().slice(0, 400);
+      const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+      const attr = {
+        author: String(a.author || '').trim().slice(0, 160),
+        source: String(a.source || '').trim().slice(0, 160),
+        date: String(a.date || '').trim().slice(0, 40),
+        url: safeUrl,
+        license: String(a.license || '').trim().slice(0, 120)
+      };
+      if (attr.author || attr.source || attr.url || attr.license) {
+        passage.attribution = attr;
+      }
+    }
+    return passage;
   });
 
   return {
@@ -306,7 +326,8 @@ export function gradeReadingTest(test, rawAnswers = {}) {
             prompt: g.prompt || g.title,
             studentAnswer: studentAns,
             expected: expectedSorted.join(', '),
-            correct
+            correct,
+            ...(g.evidence ? { evidence: g.evidence } : {})
           });
         }
         continue;
@@ -326,7 +347,8 @@ export function gradeReadingTest(test, rawAnswers = {}) {
           prompt: item.text || `${g.title} — Question ${item.num}`,
           studentAnswer,
           expected,
-          correct
+          correct,
+          ...(item.evidence ? { evidence: item.evidence } : {})
         });
       }
     }
@@ -364,7 +386,7 @@ export function renderReadingReportHtml(report) {
       <tr class="${it.correct ? 'ok' : 'bad'}">
         <td class="num">${it.num}</td>
         <td>P${it.part}</td>
-        <td>${esc(it.prompt || '')}</td>
+        <td>${esc(it.prompt || '')}${it.evidence ? `<div class="ev">Evidence: “${esc(it.evidence)}”</div>` : ''}</td>
         <td class="ans">${it.studentAnswer ? esc(it.studentAnswer) : '<span class="muted">(blank)</span>'}</td>
         <td class="ans">${esc(it.expected)}</td>
         <td class="mark">${it.correct ? '✓ Correct' : '✗ Wrong'}</td>
@@ -409,6 +431,7 @@ export function renderReadingReportHtml(report) {
   tr.ok td.mark { color:var(--green); }
   tr.bad td.mark { color:var(--red); }
   .muted { color:var(--muted); }
+  .ev { margin-top:4px; font-size:11.5px; color:#475467; font-style:italic; }
   .foot { padding:14px 26px; font-size:12px; color:var(--muted); background:#fafbfc; }
   @media print { body { background:#fff; } .wrap { margin:0; border:0; box-shadow:none; } .print-btn { display:none; } }
 </style>

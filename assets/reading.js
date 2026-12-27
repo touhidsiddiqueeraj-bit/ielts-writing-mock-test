@@ -223,6 +223,23 @@
     return out;
   }
 
+  function renderAttribution(attr) {
+    if (!attr || typeof attr !== 'object') return '';
+    const bits = [];
+    if (attr.author) bits.push(esc(attr.author));
+    if (attr.source) {
+      const safeUrl = /^https?:\/\//i.test(String(attr.url || '')) ? attr.url : '';
+      bits.push(safeUrl
+        ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${esc(attr.source)}</a>`
+        : esc(attr.source));
+    }
+    if (attr.date) bits.push(esc(attr.date));
+    const meta = bits.join(' · ');
+    const lic = attr.license ? `<span class="r-attr-lic">${esc(attr.license)}</span>` : '';
+    if (!meta && !lic) return '';
+    return `<footer class="r-attribution"><span>Source: ${meta}</span>${lic}</footer>`;
+  }
+
   function renderPassage(partIdx) {
     const p = ses.readingPaper.passages[partIdx];
     const partHl = ses.highlights[partIdx] || {};
@@ -237,7 +254,8 @@
           <p class="r-para${para.label ? ' labeled' : ''}" data-pidx="${i}">
             ${para.label ? `<span class="r-para-label">${esc(para.label)}</span>` : ''}<span class="r-para-content" data-pidx="${i}">${renderHighlightedText(para.text, partHl[i])}</span>
           </p>`).join('')}
-      </div>`;
+      </div>
+      ${renderAttribution(p.attribution)}`;
     $('r-passage-body').innerHTML = html;
   }
 

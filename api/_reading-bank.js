@@ -1,7 +1,10 @@
-/* Built-in Cambridge-style IELTS Academic Reading tests (original passages, authentic format).
+/* Built-in IELTS Academic Reading tests:
+   - 4 tests built from real, human-written Public Domain / CC BY 2.0 articles (api/_reading-real-bank.js)
+   - 2 original Cambridge-style tests kept below for extra practice
    Administrators can edit, duplicate, remove, or import additional tests as JSON in /admin. */
+import { REAL_READING_TESTS } from './_reading-real-bank.js';
 
-export const BUILT_IN_READING_TESTS = [
+const ORIGINAL_TESTS = [
   {
     id: 'cam-academic-1',
     title: 'Academic Reading — Practice Test 1',
@@ -718,3 +721,5 @@ export const BUILT_IN_READING_TESTS = [
     ]
   }
 ];
+
+export const BUILT_IN_READING_TESTS = [...REAL_READING_TESTS, ...ORIGINAL_TESTS];

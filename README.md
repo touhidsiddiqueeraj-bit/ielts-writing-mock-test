@@ -20,7 +20,7 @@ Everything is stored server-side, so an admin change applies on the next sign-in
 
 The student login page shows **Writing test** until at least one batch is configured as **Reading**.
 
-1. Sign in at `/admin` and open **Questions → Reading** to confirm the two built-in Academic Reading tests (or import your own `.json` test).
+1. Sign in at `/admin` and open **Questions → Reading** to confirm the built-in Academic Reading tests (if your site already existed before an update, click **Load new built-in tests** and then **Save settings**). You can also import your own `.json` test.
 2. Open **Batches & portal**, add a new batch (or switch an existing batch's **Test type** dropdown to **Reading**), choose the Reading test paper, and set the duration (default `60` minutes) and optional open/close times.
 3. Open **Students**, assign one or more students to that Reading batch, and click **Save settings**.
 4. When those students sign in at `/` (or `/?site=<slug>`), they see the Academic Reading instructions screen and test automatically.
@@ -30,14 +30,18 @@ The student login page shows **Writing test** until at least one batch is config
 - **Batches & portal** — responsive batch cards with name, test type (**Writing** or **Reading**), duration, opening time, closing time and assigned paper (Task 1 + Task 2 for Writing, or one Reading test for Reading). Students can only sign in while their batch window is open; a countdown is shown before it opens.
 - **Question bank** —
   - **Writing:** any number of saved Task 1 questions (with an optional chart image) and Task 2 questions. Chart images can be regenerated from `tools/make-charts.py`.
-  - **Reading (Academic):** ships with two built-in Cambridge-style Academic Reading practice tests (original passages, 3 passages / 40 questions each, ~20–22 KB per test):
-    - *Academic Reading — Practice Test 1* (`cam-academic-1`): Stepwells (T/F/NG, Notes completion), Urban Rewilding (Matching information, Matching features, Summary completion), Digital Preservation (MCQ, Y/N/NG, Matching sentence endings)
-    - *Academic Reading — Practice Test 2* (`cam-academic-2`): John Harrison & Longitude (Table completion, T/F/NG), Sleep & Memory (Matching headings, Multi-select MCQ, Summary completion), Mapping the Deep Ocean Floor (MCQ, Y/N/NG, Word-bank summary completion)
-    - Admins can edit JSON, duplicate, export, remove, or import additional tests from a `.json` file (up to 25 Reading tests per site, 1–5 passages per test, question numbers `1–100`).
+  - **Reading (Academic):** ships with **6 built-in tests** (3 passages / 40 questions each) — **4 tests built from real, human-written Public Domain / CC BY 2.0 articles** (each audited by an independent Cambridge-style judge agent and blind-verified 40/40 by a student agent) plus 2 original Cambridge-style tests:
+    - *Academic Reading — Real Texts 1* (`real-academic-1`): *Melting Glacier Exposes Ichthyosaur Fossils* (Kathryn Hansen, NASA Earth Observatory, U.S. Public Domain), *What Are the Steps of an Archeological Project?* (U.S. National Park Service, U.S. Public Domain), *Painted Glaciers* (NASA Earth Observatory, U.S. Public Domain)
+    - *Academic Reading — Real Texts 2* (`real-academic-2`): *Today’s Glacial Retreat Is a Recent Phenomenon* (Karin Kirk, NASA Earth Observatory, U.S. Public Domain), *The Human Fingerprint on Earth’s Water Cycle* (Lindsey Doermann, NASA Earth Observatory, U.S. Public Domain), *Tailored, Targeted AI Apps Pave Way for Smart Farming* (Gareth Willmer, SciDev.Net, CC BY 2.0)
+    - *Academic Reading — Real Texts 3* (`real-academic-3`): *Roiling Poás Volcano* (Lindsey Doermann, NASA Earth Observatory, U.S. Public Domain), *Humans and Climate Destroy a Reef Ecosystem* (NASA Earth Observatory, U.S. Public Domain), *Ocean Science for Sustainable Development* (Sarah Grimes, SciDev.Net, CC BY 2.0)
+    - *Academic Reading — Real Texts 4* (`real-academic-4`): *The Development of the Electric Telegraph* (U.S. National Park Service, U.S. Public Domain), *Bright Lights, Big City* (John Weier, NASA Earth Observatory, U.S. Public Domain), *Beating the Heat in the World’s Big Cities* (Michon Scott, NASA Earth Observatory, U.S. Public Domain)
+    - *Academic Reading — Practice Test 1* (`cam-academic-1`): Stepwells, Urban Rewilding, Digital Preservation (original passages)
+    - *Academic Reading — Practice Test 2* (`cam-academic-2`): John Harrison & Longitude, Sleep & Memory, Mapping the Deep Ocean Floor (original passages)
+    - Admins can edit JSON, duplicate, export, remove, load any newly added built-in tests (**Load new built-in tests**), or import additional tests from a `.json` file (up to 25 Reading tests per site, 1–5 passages per test, question numbers `1–100`).
 - **Students** — ID, name, candidate number, batch and password. Passwords are hashed on the server and cannot be read back; an admin can set a new one at any time.
 - **Submissions** — filterable inbox (**All / Writing / Reading**).
   - **Writing:** opens the stored answer-sheet PDF.
-  - **Reading:** shows the auto-checked raw score, estimated Academic band, per-passage breakdown, an interactive Q1–40 **View results** dialog (with an **Incorrect only** filter), and a **Printable** report link.
+  - **Reading:** shows the auto-checked raw score, estimated Academic band, per-passage breakdown, an interactive Q1–40 **View results** dialog (with an **Incorrect only** filter and server-only **Evidence** quotes when provided), and a **Printable** report link.
 - **Settings** — test title, site name, student link, admin password rotation, optional **Show auto-checked Reading score & band to candidates immediately after submission** toggle (off by default so results go exclusively to the administrator), and optional EmailJS delivery settings.
 
 ## Architecture
@@ -140,6 +144,8 @@ Custom Reading tests imported via **Admin → Questions → Reading** (paste in 
 - For `gap_fill` tables, replace `lines` with `"table": { "headers": ["Col 1", "Col 2"], "rows": [["Row 1", "{{5}}"]] }`.
 - For `mcq_multi`, set `"numbers": [20, 21]`, `"pick": 2`, `"prompt": "..."`, `"options": [...]`, and `"answer": ["B", "D"]` (no `items` array needed).
 - For `matching`, provide group-level `"optionsLabel"` and `"options": [{ "value": "A", "text": "..." }]`, plus `"items": [{ "num": 14, "text": "...", "answer": "C" }]`.
+- Optional passage `"attribution": { "author", "source", "date", "url", "license" }` renders a clickable source footer below the passage (only `http://`/`https://` URLs are allowed).
+- Optional item- or group-level `"evidence": "Exact passage quote..."` is stripped by `sanitizeReadingPaper` before student papers are returned and shown exclusively in the admin **View results** dialog and printable report.
 
 ## Deploy to Netlify
 
@@ -230,5 +236,5 @@ No install needed. Copy `.env.example` to `.env.local` for the EmailJS key. Loca
 - The student password is a gate, not real security. Admin passwords use scrypt and tokens are random and server-side, but this is still a practice-test tool, not a high-stakes exam platform.
 - Each site's settings are isolated; server-level EmailJS keys exist only for the original `default` site.
 - The answer-sheet PDF / Reading report link is the only credential for that file: anyone with the link (or forwarded email) can open it.
-- EmailJS free-plan limits apply. Very large custom reading banks could increase Redis value sizes; each built-in test is ~20–22 KB.
+- EmailJS free-plan limits apply. Very large custom reading banks could increase Redis value sizes; each built-in test is ~20–58 KB (~260 KB total for all 6).
 
